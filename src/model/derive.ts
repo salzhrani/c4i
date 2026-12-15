@@ -25,6 +25,28 @@ export type View = {
 export const canDrill = (el: Element | undefined | null): boolean =>
   !!el && el.type === 'Software System' && !el.external
 
+// Opening a Container diagram is gated exactly like its Context (in-scope system).
+export const canOpenContainerDiagram = canDrill
+
+// A Component diagram opens only for a container whose parent system is in-scope.
+export function canOpenComponentDiagram(model: Model, el: Element | undefined | null): boolean {
+  if (!el || el.type !== 'Container') return false
+  return canDrill(model.elements.find((e) => e.id === el.parentId))
+}
+
+// Canonical breadcrumb stacks (Landscape -> Context -> Container -> Component).
+export const containerStack = (systemId: string): Scope[] => [
+  { level: 'landscape' },
+  { level: 'context', systemId },
+  { level: 'container', systemId },
+]
+
+export function componentStack(model: Model, containerId: string): Scope[] | null {
+  const container = model.elements.find((e) => e.id === containerId)
+  if (!container || !canOpenComponentDiagram(model, container) || !container.parentId) return null
+  return [...containerStack(container.parentId), { level: 'component', containerId }]
+}
+
 const byId = (model: Model) => new Map(model.elements.map((e) => [e.id, e]))
 
 // Ancestor ids of `el`, nearest first (parent, grandparent, ...).
@@ -55,6 +77,60 @@ function liftToSystem(model: Model, el: Element): Element | null {
     cur = map.get(cur.parentId)
   }
   return cur && (cur.type === 'Person' || cur.type === 'Software System') ? cur : null
+}
+
+// Representative at Container granularity: Container/Person/System are themselves;
+// Component lifts to its parent Container.
+function liftToContainer(model: Model, el: Element): Element | null {
+  if (el.type !== 'Component') return el
+  return byId(model).get(el.parentId ?? '') ?? null
+}
+
+// Project every stored rel through `lift`, drop self-loops/out-of-view, dedupe by lifted pair.
+function projectRelationships(
+  model: Model,
+  memberIds: Set<string>,
+  lift: (el: Element) => Element | null,
+): ViewRelationship[] {
+  const groups = new Map<string, ViewRelationship>()
+  for (const r of model.relationships) {
+    const f = model.elements.find((e) => e.id === r.from)
+    const t = model.elements.find((e) => e.id === r.to)
+    if (!f || !t) continue
+    const lf = lift(f)
+    const lt = lift(t)
+    if (!lf || !lt || lf.id === lt.id) continue
+    if (!memberIds.has(lf.id) || !memberIds.has(lt.id)) continue
+    const projected = lf.id !== r.from || lt.id !== r.to
+    const existing = groups.get(`${lf.id}->${lt.id}`)
+    if (existing) {
+      existing.sourceIds.push(r.id)
+      existing.projected = existing.projected || projected
+    } else {
+      groups.set(`${lf.id}->${lt.id}`, {
+        id: r.id, from: lf.id, to: lt.id, description: r.description,
+        projected, sourceIds: [r.id],
+      })
+    }
+  }
+  return [...groups.values()].map((r) =>
+    r.sourceIds.length === 1 && !r.projected ? r : { ...r, id: `lifted:${r.from}->${r.to}` },
+  )
+}
+
+// Neighbours: far ends (lifted) of rels incident to `insideIds`, excluding lifted-inside/self.
+function neighborIdsOf(model: Model, insideIds: Set<string>, lift: (el: Element) => Element | null, primaryIds: Set<string>): Set<string> {
+  const out = new Set<string>()
+  for (const r of model.relationships) {
+    const fromIn = insideIds.has(r.from)
+    const toIn = insideIds.has(r.to)
+    if (!fromIn && !toIn) continue
+    if (fromIn && toIn) continue
+    const far = model.elements.find((e) => e.id === (fromIn ? r.to : r.from))
+    const lifted = far && lift(far)
+    if (lifted && !primaryIds.has(lifted.id)) out.add(lifted.id)
+  }
+  return out
 }
 
 // Deterministic fallback positions for members with no stored layout in this
@@ -97,49 +173,50 @@ export function deriveDiagram(model: Model, scope: Scope): View {
     for (const e of model.elements) if (ancestors(model, e).includes(primary.id)) insideIds.add(e.id)
 
     // Neighbours: far ends of rels incident to the system or a descendant, lifted.
-    const neighborIds = new Set<string>()
-    for (const r of model.relationships) {
-      const fromIn = insideIds.has(r.from)
-      const toIn = insideIds.has(r.to)
-      if (!fromIn && !toIn) continue
-      const far = map.get(fromIn ? r.to : r.from)
-      const lifted = far && liftToSystem(model, far)
-      if (lifted && lifted.id !== primary.id) neighborIds.add(lifted.id)
-    }
+    const lift = (el: Element) => liftToSystem(model, el)
+    const neighborIds = neighborIdsOf(model, insideIds, lift, new Set([primary.id]))
     const members = [primary, ...model.elements.filter((e) => neighborIds.has(e.id))]
-    const memberIds = new Set(members.map((e) => e.id))
-
-    // Project every rel (lift both ends, drop self-loops/out-of-view), dedupe by lifted pair.
-    const groups = new Map<string, ViewRelationship>()
-    for (const r of model.relationships) {
-      const f = map.get(r.from)
-      const t = map.get(r.to)
-      if (!f || !t) continue
-      const lf = liftToSystem(model, f)
-      const lt = liftToSystem(model, t)
-      if (!lf || !lt || lf.id === lt.id) continue
-      if (!memberIds.has(lf.id) || !memberIds.has(lt.id)) continue
-      const projected = lf.id !== r.from || lt.id !== r.to
-      const existing = groups.get(`${lf.id}->${lt.id}`)
-      if (existing) {
-        existing.sourceIds.push(r.id)
-        existing.projected = existing.projected || projected
-      } else {
-        groups.set(`${lf.id}->${lt.id}`, {
-          id: r.id, from: lf.id, to: lt.id, description: r.description,
-          projected, sourceIds: [r.id],
-        })
-      }
-    }
-    const relationships = [...groups.values()].map((r) =>
-      r.sourceIds.length === 1 && !r.projected ? r : { ...r, id: `lifted:${r.from}->${r.to}` },
-    )
+    const relationships = projectRelationships(model, new Set(members.map((e) => e.id)), lift)
     return {
       scope, id, title, relationships,
       elements: withPositions(model, id, members, new Set([primary.id])),
     }
   }
 
-  // Container/Component levels arrive in ticket 05.
-  return { scope, id, title: scope.level === 'container' ? 'Container Diagram' : 'Component Diagram', elements: [], relationships: [] }
+  if (scope.level === 'container') {
+    const system = map.get(scope.systemId)
+    const title = system ? `Container Diagram: ${system.name}` : 'Container Diagram'
+    if (!canDrill(system)) return { scope, id, title, elements: [], relationships: [] }
+
+    const primary = model.elements.filter((e) => e.type === 'Container' && e.parentId === system!.id)
+    const primaryIds = new Set(primary.map((e) => e.id))
+    const insideIds = new Set(primaryIds)
+    for (const e of model.elements) if (e.parentId && primaryIds.has(e.parentId)) insideIds.add(e.id)
+
+    const lift = (el: Element) => liftToContainer(model, el)
+    const neighborIds = neighborIdsOf(model, insideIds, lift, primaryIds)
+    const members = [...primary, ...model.elements.filter((e) => neighborIds.has(e.id))]
+    const relationships = projectRelationships(model, new Set(members.map((e) => e.id)), lift)
+    return {
+      scope, id, title, relationships,
+      elements: withPositions(model, id, members, primaryIds),
+    }
+  }
+
+  // Component diagram.
+  const container = map.get(scope.containerId)
+  const title = container ? `Component Diagram: ${container.name}` : 'Component Diagram'
+  if (!canOpenComponentDiagram(model, container)) return { scope, id, title, elements: [], relationships: [] }
+
+  const primary = model.elements.filter((e) => e.type === 'Component' && e.parentId === container!.id)
+  const primaryIds = new Set(primary.map((e) => e.id))
+  const lift = (el: Element): Element | null =>
+    el.type === 'Component' && el.parentId !== container!.id ? liftToContainer(model, el) : el
+  const neighborIds = neighborIdsOf(model, primaryIds, lift, primaryIds)
+  const members = [...primary, ...model.elements.filter((e) => neighborIds.has(e.id))]
+  const relationships = projectRelationships(model, new Set(members.map((e) => e.id)), lift)
+  return {
+    scope, id, title, relationships,
+    elements: withPositions(model, id, members, primaryIds),
+  }
 }

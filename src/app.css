@@ -488,6 +488,7 @@ button {
 }
 
 .vc__field input,
+.vc__field select,
 .vc__field textarea {
   border: 1px solid var(--line);
   border-radius: 6px;
