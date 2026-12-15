@@ -7,6 +7,7 @@
     "dev": "vite",
     "prototype": "vite --open /?variant=C",
     "build": "tsc -b && vite build",
+    "test": "node scripts/check-persist.mjs && node scripts/check-history.mjs && node scripts/check-relationships.mjs && node scripts/check-diagrams.mjs && node scripts/check-cascade.mjs && node scripts/check-mermaid.mjs && node scripts/check-reference.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
