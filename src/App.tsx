@@ -38,7 +38,7 @@ import { exampleModel } from './model/example'
 import { canDrill, canOpenComponentDiagram, componentStack, containerStack, contextStack, deriveDiagram } from './model/derive'
 import { downloadMermaid } from './model/mermaid'
 import { downloadModel, loadDraft, parseModel, saveDraft, slugify } from './model/persist'
-import { externalColorFor, newId, type ContainerShape, type Element, type ElementType, type Model, type Scope } from './model/types'
+import { emptyModel, externalColorFor, newId, type ContainerShape, type Element, type ElementType, type Model, type Scope } from './model/types'
 
 const LANDSCAPE: Scope = { level: 'landscape' }
 
@@ -685,6 +685,20 @@ export function App() {
     return true
   }
 
+  const clearModel = () => {
+    const nonEmpty = model.elements.length > 0 || model.relationships.length > 0
+    if (
+      nonEmpty &&
+      !window.confirm('Clear the current model? This removes all elements and relationships (Undo can bring it back).')
+    )
+      return
+    commit(emptyModel())
+    setSelectedId(null)
+    setNav([LANDSCAPE])
+    stopConnecting()
+    setError(null)
+  }
+
   const loadExample = () => {
     const nonEmpty = model.elements.length > 0 || model.relationships.length > 0
     if (
@@ -800,6 +814,7 @@ export function App() {
           />
           <button type="button" onClick={() => fileRef.current?.click()}>Import</button>
           <button type="button" onClick={loadExample}>Load example</button>
+          <button type="button" onClick={clearModel}>New / Clear</button>
           <button
             type="button"
             title="Download the current diagram as Mermaid C4 (.mmd)"
