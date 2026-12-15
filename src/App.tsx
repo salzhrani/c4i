@@ -168,11 +168,15 @@ export function App() {
   // containers), and the container around its components.
   const boundaries = (() => {
     const box = (els: typeof view.elements, pad: number, owner: Element) => {
-      const left = Math.min(...els.map((v) => v.x)) - pad
-      const top = Math.min(...els.map((v) => v.y)) - pad
-      const right = Math.max(...els.map((v) => v.x + widthOf(v.element))) + pad
-      const bottom = Math.max(...els.map((v) => v.y + heightOf(v.element, model))) + pad
-      return { left, top, width: right - left, height: bottom - top, owner }
+      // Clamp to the visible surface so borders near the origin/far edge are
+      // never cropped away by the surface's overflow:hidden.
+      const vw = surfaceRef.current?.clientWidth ?? Infinity
+      const vh = surfaceRef.current?.clientHeight ?? Infinity
+      const left = Math.max(0, Math.min(...els.map((v) => v.x)) - pad)
+      const top = Math.max(0, Math.min(...els.map((v) => v.y)) - pad)
+      const right = Math.min(vw, Math.max(...els.map((v) => v.x + widthOf(v.element))) + pad)
+      const bottom = Math.min(vh, Math.max(...els.map((v) => v.y + heightOf(v.element, model))) + pad)
+      return { left, top, width: Math.max(0, right - left), height: Math.max(0, bottom - top), owner }
     }
     const prim = view.elements.filter((v) => v.primary)
     if (!prim.length) return []
