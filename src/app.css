@@ -168,7 +168,8 @@ button {
 }
 
 .diagram-element--person {
-  /* Label box under the glyph - matches c4model.com person cards */
+  /* Label box under the glyph - matches c4model.com person cards. The glyph is
+     in flow so the React Flow wrapper box always matches the visual box. */
   background: #e8f7e9;
   border: 2px solid #3d8b40;
   color: #1e4d20;
@@ -176,14 +177,12 @@ button {
   padding-top: 0.55rem;
   align-items: center;
   text-align: center;
-  margin-top: 44px;
 }
 
 .person-glyph {
-  position: absolute;
-  top: -50px;
-  left: 50%;
-  transform: translateX(-50%);
+  position: relative;
+  /* torso arch ends ~3px above the label text below it */
+  margin-bottom: 2px;
   stroke: #3d8b40;
   stroke-width: 3.5;
   stroke-linejoin: round;

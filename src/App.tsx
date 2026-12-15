@@ -164,7 +164,7 @@ const widthOf = (el: Element) =>
 // A box Container grows on the Container diagram by listing its Components inside
 // (unless the pills are toggled off).
 const heightOf = (el: Element, model?: Model, showPills = true) => {
-  if (el.type === 'Person') return 140
+  if (el.type === 'Person') return 160
   if (el.type === 'Container' && el.shape === 'datastore') return 132
   if (el.type === 'Container' && el.shape === 'queue') return 116
   const n =
