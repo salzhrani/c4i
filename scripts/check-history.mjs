@@ -48,6 +48,11 @@ assert.equal(h.model.elements[0].description, '')
 h = commitHistory(h, moveElement(h.model, 'landscape', 'p1', { x: 10, y: 20 }), 'drag:p1')
 h = commitHistory(h, moveElement(h.model, 'landscape', 'p1', { x: -5, y: 99 }), 'drag:p1')
 assert.deepEqual(h.model.layout.landscape.p1, { x: -5, y: 99 })
+// Negative positions persist on every diagram level (shared moveElement).
+for (const diagram of ['landscape', 'context:s1', 'container:s1', 'component:api']) {
+  const moved = moveElement(h.model, diagram, 'p1', { x: -400, y: -300 })
+  assert.deepEqual(moved.layout[diagram].p1, { x: -400, y: -300 }, `${diagram} keeps negative position`)
+}
 h = endHistoryTx(h)
 h = undoHistory(h) // one step undoes the whole drag
 assert.notDeepEqual(h.model.layout.landscape.p1, { x: -5, y: 99 })
