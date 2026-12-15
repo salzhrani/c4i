@@ -4,16 +4,20 @@ import {
   addRelationship,
   addScopedElement,
   commitHistory,
+  deleteElementCascade,
   deleteRelationship,
   endHistoryTx,
   initHistory,
   moveElement,
   redoHistory,
+  subtreeIds,
+  truncateNavForDeletion,
   undoHistory,
   updateElement,
   updateRelationship,
   type HistoryState,
 } from './model/history'
+import { exampleModel } from './model/example'
 import { canDrill, canOpenComponentDiagram, componentStack, containerStack, deriveDiagram, hasDescendants } from './model/derive'
 import { downloadModel, loadDraft, parseModel, saveDraft, slugify } from './model/persist'
 import { newId, type ContainerShape, type Element, type ElementType, type Model, type Pos, type Scope } from './model/types'
@@ -23,8 +27,8 @@ const LANDSCAPE: Scope = { level: 'landscape' }
 function PersonGlyph() {
   return (
     <svg className="proto-person-glyph" viewBox="0 0 80 72" width="56" height="50" aria-hidden>
-      <circle cx="40" cy="18" r="14" fill="none" />
-      <path d="M12 68 V52 C12 38 24 32 40 32 C56 32 68 38 68 52 V68 Z" fill="none" />
+      <circle cx="40" cy="16" r="13" fill="none" />
+      <path d="M12 68 V54 C12 42 24 36 40 36 C56 36 68 42 68 54 V68 Z" fill="none" />
     </svg>
   )
 }
@@ -224,6 +228,37 @@ export function App() {
     return true
   }
 
+  const loadExample = () => {
+    const nonEmpty = model.elements.length > 0 || model.relationships.length > 0
+    if (
+      nonEmpty &&
+      !window.confirm('Load the example model? This replaces your current model (Undo can bring it back).')
+    )
+      return
+    commit(exampleModel())
+    setSelectedId(null)
+    setNav([LANDSCAPE])
+    stopConnecting()
+    setError(null)
+  }
+
+  const deleteSelected = () => {
+    if (!selected) return
+    const removed = subtreeIds(model, selected.id)
+    const descendants = removed.length - 1
+    const text =
+      descendants > 0
+        ? `Delete ${selected.type} "${selected.name}" and its ${descendants} descendant${descendants === 1 ? '' : 's'}? Related layouts and relationships will also be removed. Undo can restore everything.`
+        : `Delete ${selected.type} "${selected.name}"? Its relationships and layouts will also be removed. Undo can restore it.`
+    if (!window.confirm(text)) return
+    const next = deleteElementCascade(model, selected.id)
+    if (next === model) return
+    commit(next)
+    setSelectedId(null)
+    setNav((n) => truncateNavForDeletion(n, new Set(removed)))
+    stopConnecting()
+  }
+
   const onImport = async (file: File | undefined) => {
     if (!file) return
     const parsed = parseModel(await file.text())
@@ -338,6 +373,7 @@ export function App() {
             }}
           />
           <button type="button" onClick={() => fileRef.current?.click()}>Import</button>
+          <button type="button" onClick={loadExample}>Load example</button>
           <button type="button" className="vc__primary" onClick={() => downloadModel(model)}>
             Download
           </button>
@@ -502,6 +538,13 @@ export function App() {
                     {selected.external ? <p className="vc__hint">External systems cannot be opened.</p> : null}
                   </>
                 ) : null}
+                <button
+                  type="button"
+                  className="vc__delete-btn"
+                  onClick={deleteSelected}
+                >
+                  Delete {selected.type}
+                </button>
               </>
             ) : (
               <p className="vc__hint">Nothing selected. Import a model or pick an element in the tree.</p>

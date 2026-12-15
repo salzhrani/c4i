@@ -106,6 +106,58 @@ export function deleteRelationship(model: Model, id: string): Model {
   return { ...model, relationships: model.relationships.filter((r) => r.id !== id) }
 }
 
+// `id` plus every descendant (via parentId), breadth-first; [] for unknown ids.
+export function subtreeIds(model: Model, id: string): string[] {
+  if (!model.elements.some((e) => e.id === id)) return []
+  const out = [id]
+  for (let i = 0; i < out.length; i++) {
+    for (const e of model.elements) if (e.parentId === out[i] && !out.includes(e.id)) out.push(e.id)
+  }
+  return out
+}
+
+// Removes `id` and its descendants, every relationship incident to a removed
+// element, and layout entries for removed ids (plus whole diagrams scoped to
+// a removed system/container). Diagrams left empty are dropped.
+export function deleteElementCascade(model: Model, id: string): Model {
+  const removed = subtreeIds(model, id)
+  if (removed.length === 0) return model
+  const removedSet = new Set(removed)
+  const dropDiagrams = new Set<string>()
+  for (const el of model.elements.filter((e) => removedSet.has(e.id))) {
+    if (el.type === 'Software System') {
+      dropDiagrams.add(`context:${el.id}`)
+      dropDiagrams.add(`container:${el.id}`)
+    } else if (el.type === 'Container') {
+      dropDiagrams.add(`component:${el.id}`)
+    }
+  }
+  const layout: Model['layout'] = {}
+  for (const [diagram, positions] of Object.entries(model.layout)) {
+    if (dropDiagrams.has(diagram)) continue
+    const kept = Object.fromEntries(Object.entries(positions).filter(([elId]) => !removedSet.has(elId)))
+    if (Object.keys(kept).length > 0) layout[diagram] = kept
+  }
+  return {
+    ...model,
+    elements: model.elements.filter((e) => !removedSet.has(e.id)),
+    relationships: model.relationships.filter((r) => !removedSet.has(r.from) && !removedSet.has(r.to)),
+    layout,
+  }
+}
+
+// Nav stack truncated just before the first scope referencing a removed id
+// (nearest surviving ancestor; Landscape always survives).
+export function truncateNavForDeletion(nav: Scope[], removed: ReadonlySet<string>): Scope[] {
+  const refId = (s: Scope): string | null =>
+    s.level === 'landscape' ? null : s.level === 'component' ? s.containerId : s.systemId
+  const i = nav.findIndex((s) => {
+    const id = refId(s)
+    return id !== null && removed.has(id)
+  })
+  return i === -1 ? nav : nav.slice(0, i)
+}
+
 // Adds `el` with a grid position in `scope`'s diagram (its primary diagram).
 export function addScopedElement(model: Model, el: Element, scope: Scope): Model {
   const i = model.elements.filter((e) => e.parentId === el.parentId).length
