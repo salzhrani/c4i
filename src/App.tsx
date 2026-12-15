@@ -60,6 +60,8 @@ const scopeToHash = (s: Scope): string =>
       : `#/${s.level}/${encodeURIComponent(s.systemId)}`
 
 function stackFromHash(hash: string, mdl: Model): Scope[] {
+  // Read-only view mode shares the scope encoding under a `#/view` prefix.
+  if (hash.startsWith('#/view')) hash = '#' + hash.slice('#/view'.length)
   const match = /^#\/(\w+)(?:\/(.+))?$/.exec(hash)
   if (!match) return [LANDSCAPE]
   const [, level, rawId] = match
@@ -229,6 +231,8 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   // Initial nav from the URL hash (deep link); invalid hashes truncate to Landscape.
   const [nav, setNav] = useState<Scope[]>(() => stackFromHash(window.location.hash, hist.model))
+  // Read-only view mode (`#/view/...`): same canvas, no editing chrome/interactions.
+  const [viewMode, setViewMode] = useState(() => window.location.hash.startsWith('#/view'))
   const [connecting, setConnecting] = useState(false)
   const [connectFromId, setConnectFromId] = useState<string | null>(null)
   const [connectHint, setConnectHint] = useState<string | null>(null)
@@ -255,6 +259,7 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (viewMode) return // read-only: no editing shortcuts
       if (!e.metaKey && !e.ctrlKey) return
       if (e.key.toLowerCase() !== 'z') return
       e.preventDefault()
@@ -262,7 +267,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [viewMode])
 
   useEffect(() => {
     const t = setTimeout(() => saveDraft(model), 300)
@@ -598,7 +603,7 @@ export function App() {
   useEffect(() => {
     const isFirst = firstSync.current
     firstSync.current = false
-    const desired = scopeToHash(scope)
+    const desired = viewMode ? `#/view${scopeToHash(scope).slice(1)}` : scopeToHash(scope)
     if (window.location.hash === desired) {
       suppressHashPush.current = false
       return
@@ -610,17 +615,33 @@ export function App() {
     } else {
       window.history.pushState(null, '', desired)
     }
-  }, [scope])
+  }, [scope, viewMode])
   useEffect(() => {
     const applyHash = () => {
       suppressHashPush.current = true
       stopConnecting()
+      setViewMode(window.location.hash.startsWith('#/view'))
       setNav(stackFromHash(window.location.hash, modelRef.current))
     }
     window.addEventListener('popstate', applyHash)
-    return () => window.removeEventListener('popstate', applyHash)
+    window.addEventListener('hashchange', applyHash)
+    return () => {
+      window.removeEventListener('popstate', applyHash)
+      window.removeEventListener('hashchange', applyHash)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  const enterView = () => {
+    window.history.pushState(null, '', `#/view${scopeToHash(scope).slice(1)}`)
+    setViewMode(true)
+    setSelectedId(null)
+    stopConnecting()
+  }
+  const exitView = () => {
+    window.history.pushState(null, '', scopeToHash(scope))
+    setViewMode(false)
+  }
 
   const toggleConnecting = () => {
     if (connecting) return stopConnecting()
@@ -758,7 +779,8 @@ export function App() {
   }
 
   return (
-    <div className="vc">
+    <div className={viewMode ? 'vc vc--view' : 'vc'}>
+      {!viewMode ? (
       <header className="vc__top">
         <div className="vc__brand">c4i</div>
         <p className="vc__path">Model / {model.name} ({slugify(model.name)}.c4i.json)</p>
@@ -782,12 +804,15 @@ export function App() {
           >
             Export Mermaid
           </button>
+          <button type="button" title="Open this diagram in read-only view mode" onClick={enterView}>View</button>
           <button type="button" className="vc__primary" onClick={() => downloadModel(model)}>
             Download
           </button>
         </div>
       </header>
+      ) : null}
       <div className="vc__split">
+        {!viewMode ? (
         <aside className="vc__nav">
           <p className="vc__nav-title">Model</p>
           <ul className="vc__tree">
@@ -968,6 +993,7 @@ export function App() {
             )}
           </div>
         </aside>
+        ) : null}
         <main className="vc__preview">
           <div className="vc__preview-bar">
             <nav aria-label="Breadcrumb">
@@ -983,6 +1009,8 @@ export function App() {
             </nav>
             {connectHint ? <span>{connectHint}</span> : null}
             <div className="vc__preview-actions">
+              {!viewMode ? (
+                <>
               <button type="button" disabled={hist.past.length === 0} title="Undo (Ctrl/Cmd+Z)" onClick={() => setHist((h) => undoHistory(h))}>
                 Undo
               </button>
@@ -1022,6 +1050,10 @@ export function App() {
               <button type="button" aria-pressed={connecting} onClick={toggleConnecting}>
                 {connecting ? 'Cancel connect' : 'Connect'}
               </button>
+                </>
+              ) : (
+                <button type="button" onClick={exitView}>Exit view</button>
+              )}
               <button type="button" title="Fit the whole diagram in view" onClick={fitToView}>
                 Fit view
               </button>
@@ -1037,7 +1069,7 @@ export function App() {
                 nodeTypes={nodeTypes}
                 onNodesChange={onRfNodesChange}
                 onNodeClick={(_, node) => {
-                  if (node.type !== 'element') return
+                  if (viewMode || node.type !== 'element') return
                   const el = model.elements.find((e) => e.id === node.id)
                   if (el && !connectClick(el)) setSelectedId(el.id)
                 }}
@@ -1046,7 +1078,7 @@ export function App() {
                   if (el) drill(el)
                 }}
                 onNodeDragStop={(_, node) => {
-                  if (node.type === 'element') commit(moveElement(model, view.id, node.id, node.position))
+                  if (!viewMode && node.type === 'element') commit(moveElement(model, view.id, node.id, node.position))
                 }}
                 onEdgeClick={(_, edge) => setSelectedId(edge.id)}
                 onPaneClick={() => {
@@ -1057,9 +1089,9 @@ export function App() {
                   rfRef.current = instance
                   setRfReady(true)
                 }}
-                nodesDraggable={!connecting}
+                nodesDraggable={!viewMode && !connecting}
                 nodesConnectable={false}
-                elementsSelectable
+                elementsSelectable={!viewMode}
                 deleteKeyCode={null}
                 minZoom={0.15}
                 maxZoom={2.5}

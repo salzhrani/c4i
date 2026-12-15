@@ -364,6 +364,15 @@ button {
   min-height: 0;
 }
 
+/* Read-only view mode: no header/nav - the diagram takes the whole window. */
+.vc--view {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.vc--view .vc__split {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .vc__nav {
   display: flex;
   flex-direction: column;
