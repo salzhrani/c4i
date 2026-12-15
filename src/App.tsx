@@ -13,10 +13,11 @@ import {
   updateRelationship,
   type HistoryState,
 } from './model/history'
+import { canDrill, deriveDiagram, hasDescendants } from './model/derive'
 import { downloadModel, loadDraft, parseModel, saveDraft, slugify } from './model/persist'
-import { diagramId, newId, type Element, type ElementType, type Model, type Pos } from './model/types'
+import { newId, type Element, type ElementType, type Model, type Pos, type Scope } from './model/types'
 
-const LANDSCAPE_ID = diagramId({ level: 'landscape' })
+const LANDSCAPE: Scope = { level: 'landscape' }
 
 function PersonGlyph() {
   return (
@@ -30,11 +31,12 @@ function PersonGlyph() {
 const widthOf = (el: Element) =>
   el.shape === 'datastore' ? 168 : el.shape === 'queue' ? 200 : 180
 
-function TreeRows({ model, parentId, selectedId, onSelect, depth = 0 }: {
+function TreeRows({ model, parentId, selectedId, onSelect, onOpenContext, depth = 0 }: {
   model: Model
   parentId: string | null
   selectedId: string | null
   onSelect: (id: string | null) => void
+  onOpenContext: (el: Element) => void
   depth?: number
 }) {
   return (
@@ -51,7 +53,13 @@ function TreeRows({ model, parentId, selectedId, onSelect, depth = 0 }: {
               <span className="vc__tree-kind">{el.type}{el.external ? ' · External' : ''}</span>
               {el.name}
             </button>
-            <TreeRows model={model} parentId={el.id} selectedId={selectedId} onSelect={onSelect} depth={depth + 1} />
+            {parentId === null && el.type === 'Software System' && !el.external ? (
+              <button type="button" className="vc__tree-item" onClick={() => onOpenContext(el)}>
+                <span className="vc__tree-kind">Diagram</span>
+                Context
+              </button>
+            ) : null}
+            <TreeRows model={model} parentId={el.id} selectedId={selectedId} onSelect={onSelect} onOpenContext={onOpenContext} depth={depth + 1} />
           </li>
         ))}
     </ul>
@@ -62,6 +70,7 @@ export function App() {
   const [hist, setHist] = useState<HistoryState>(() => initHistory(loadDraft()))
   const model = hist.model
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [nav, setNav] = useState<Scope[]>([LANDSCAPE])
   const [connecting, setConnecting] = useState(false)
   const [connectFromId, setConnectFromId] = useState<string | null>(null)
   const [connectHint, setConnectHint] = useState<string | null>(null)
@@ -90,19 +99,42 @@ export function App() {
     return () => clearTimeout(t)
   }, [model])
 
-  const landscape = useMemo(() => {
-    const members = model.elements.filter((e) => e.parentId === null)
-    const pos = new Map(members.map((el, i) => {
-      const p = model.layout[LANDSCAPE_ID]?.[el.id]
-      return [el.id, p ?? { x: 40 + (i % 3) * 260, y: 40 + Math.floor(i / 3) * 180 }]
-    }))
-    const memberIds = new Set(members.map((e) => e.id))
-    const rels = model.relationships.filter((r) => memberIds.has(r.from) && memberIds.has(r.to))
-    return { members, pos, rels }
-  }, [model])
+  const scope = nav[nav.length - 1]
+  const view = useMemo(() => deriveDiagram(model, scope), [model, scope])
+  const isLandscape = scope.level === 'landscape'
+  // A context scope can become invalid (system toggled External / removed via undo or import).
+  useEffect(() => {
+    if (scope.level === 'context' && !canDrill(model.elements.find((e) => e.id === scope.systemId))) {
+      setNav([LANDSCAPE])
+      setConnecting(false)
+      setConnectFromId(null)
+      setConnectHint(null)
+    }
+  }, [model, scope])
+
+  const openContext = (el: Element) => {
+    if (!canDrill(el)) return
+    if (scope.level === 'context' && scope.systemId === el.id) return
+    stopConnecting()
+    setNav((n) => [...n, { level: 'context', systemId: el.id }])
+    setSelectedId(el.id)
+  }
+  const truncateNav = (index: number) => {
+    stopConnecting()
+    setNav((n) => n.slice(0, index + 1))
+  }
+  const scopeLabel = (s: Scope): string =>
+    s.level === 'landscape'
+      ? 'Landscape'
+      : model.elements.find((e) => e.id === (s.level === 'component' ? s.containerId : s.systemId))?.name ?? s.level
 
   const selected = model.elements.find((e) => e.id === selectedId) ?? null
-  const selectedRel = model.relationships.find((r) => r.id === selectedId) ?? null
+  // Relationship shown in current view (id may be a lifted-pair key, not a stored id).
+  const selectedViewRel = view.relationships.find((r) => r.id === selectedId) ?? null
+  const selectedRelSource = selectedViewRel?.sourceIds.length === 1
+    ? model.relationships.find((r) => r.id === selectedViewRel.sourceIds[0]) ?? null
+    : null
+  const selectedRel = selectedRelSource // editable iff single underlying stored rel
   const endpointLabel = (id: string) => {
     const el = model.elements.find((e) => e.id === id)
     return el ? `${el.type} · ${el.name}` : id
@@ -152,6 +184,8 @@ export function App() {
     if (parsed.ok) {
       commit(parsed.model)
       setSelectedId(null)
+      setNav([LANDSCAPE])
+      stopConnecting()
       setError(null)
     } else {
       setError(`Import failed: ${parsed.error}`)
@@ -189,7 +223,7 @@ export function App() {
     const rect = canvasRef.current?.getBoundingClientRect()
     if (!drag || !rect) return
     commit(
-      moveElement(model, LANDSCAPE_ID, drag.id, {
+      moveElement(model, view.id, drag.id, {
         x: e.clientX - rect.left - drag.dx,
         y: e.clientY - rect.top - drag.dy,
       }),
@@ -231,13 +265,14 @@ export function App() {
             <li>
               <button
                 type="button"
-                className={`vc__tree-item ${selectedId === null ? 'is-selected' : ''}`}
-                onClick={() => setSelectedId(null)}
+                className={`vc__tree-item ${selectedId === null && isLandscape ? 'is-selected' : ''}`}
+                aria-current={isLandscape ? 'true' : undefined}
+                onClick={() => { setSelectedId(null); truncateNav(0) }}
               >
                 <span className="vc__tree-kind">Diagram</span>
                 Landscape
               </button>
-              <TreeRows model={model} parentId={null} selectedId={selectedId} onSelect={setSelectedId} />
+              <TreeRows model={model} parentId={null} selectedId={selectedId} onSelect={setSelectedId} onOpenContext={openContext} />
             </li>
           </ul>
           {error ? (
@@ -245,31 +280,43 @@ export function App() {
           ) : null}
           <div className="vc__props-inline">
             <p className="vc__nav-title">Selection</p>
-            {selectedRel ? (
+            {selectedViewRel ? (
               <>
-                <p className="vc__sel-type">Relationship</p>
+                <p className="vc__sel-type">Relationship{selectedViewRel.projected ? ' · Projected' : ''}</p>
                 <p className="vc__hint">
-                  {endpointLabel(selectedRel.from)} → {endpointLabel(selectedRel.to)}
+                  {endpointLabel(selectedViewRel.from)} → {endpointLabel(selectedViewRel.to)}
                 </p>
-                <label className="vc__field">
-                  Description
-                  <textarea
-                    value={selectedRel.description}
-                    rows={3}
-                    onChange={(e) => commit(updateRelationship(model, selectedRel.id, { description: e.target.value }), `edit:${selectedRel.id}:description`)}
-                    onBlur={endTx}
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="vc__delete-btn"
-                  onClick={() => {
-                    commit(deleteRelationship(model, selectedRel.id))
-                    setSelectedId(null)
-                  }}
-                >
-                  Delete relationship
-                </button>
+                {selectedRel ? (
+                  <>
+                    <label className="vc__field">
+                      Description
+                      <textarea
+                        value={selectedRel.description}
+                        rows={3}
+                        onChange={(e) => commit(updateRelationship(model, selectedRel.id, { description: e.target.value }), `edit:${selectedRel.id}:description`)}
+                        onBlur={endTx}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="vc__delete-btn"
+                      onClick={() => {
+                        commit(deleteRelationship(model, selectedRel.id))
+                        setSelectedId(null)
+                      }}
+                    >
+                      Delete relationship
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <label className="vc__field">
+                      Description
+                      <textarea value={selectedViewRel.description} rows={3} disabled readOnly />
+                    </label>
+                    <p className="vc__hint">Several underlying relationships project onto this edge - edit one at its source diagram.</p>
+                  </>
+                )}
               </>
             ) : selected ? (
               <>
@@ -279,6 +326,7 @@ export function App() {
                     : selected.shape === 'queue'
                       ? 'Container · Queue'
                       : selected.type}
+                  {selected.type === 'Software System' && selected.external ? ' · External' : ''}
                   {selected.technology ? ` · ${selected.technology}` : ''}
                 </p>
                 <label className="vc__field">
@@ -302,10 +350,28 @@ export function App() {
                   />
                 </label>
                 {selected.type === 'Software System' ? (
-                  <label className="vc__field vc__field--inline">
-                    <input type="checkbox" checked={!!selected.external} disabled readOnly />
-                    External
-                  </label>
+                  <>
+                    <label className="vc__field vc__field--inline">
+                      <input
+                        type="checkbox"
+                        checked={!!selected.external}
+                        disabled={!selected.external && hasDescendants(model, selected.id)}
+                        onChange={(e) => commit(updateElement(model, selected.id, { external: e.target.checked }))}
+                      />
+                      External
+                    </label>
+                    {!selected.external && hasDescendants(model, selected.id) ? (
+                      <p className="vc__hint">Cannot mark External while this system has Containers/Components.</p>
+                    ) : null}
+                    <button
+                      type="button"
+                      disabled={!canDrill(selected) || (scope.level === 'context' && scope.systemId === selected.id)}
+                      onClick={() => openContext(selected)}
+                    >
+                      Open Context
+                    </button>
+                    {selected.external ? <p className="vc__hint">External systems cannot be opened.</p> : null}
+                  </>
                 ) : null}
               </>
             ) : (
@@ -315,7 +381,18 @@ export function App() {
         </aside>
         <main className="vc__preview">
           <div className="vc__preview-bar">
-            <span>{connectHint ?? 'Preview · Landscape'}</span>
+            <nav aria-label="Breadcrumb">
+              {nav.map((s, i) => (
+                <span key={i}>
+                  {i > 0 ? ' › ' : ''}
+                  <button type="button" onClick={() => truncateNav(i)} aria-current={i === nav.length - 1 ? 'page' : undefined}>
+                    {scopeLabel(s)}
+                  </button>
+                </span>
+              ))}
+              <span> - {view.title}</span>
+            </nav>
+            {connectHint ? <span>{connectHint}</span> : null}
             <div className="vc__preview-actions">
               <button type="button" disabled={hist.past.length === 0} title="Undo (Ctrl/Cmd+Z)" onClick={() => setHist((h) => undoHistory(h))}>
                 Undo
@@ -323,8 +400,8 @@ export function App() {
               <button type="button" disabled={hist.future.length === 0} title="Redo (Shift+Ctrl/Cmd+Z)" onClick={() => setHist((h) => redoHistory(h))}>
                 Redo
               </button>
-              <button type="button" onClick={() => addElement('Person')}>Add Person</button>
-              <button type="button" onClick={() => addElement('Software System')}>Add Software System</button>
+              <button type="button" disabled={!isLandscape} title={isLandscape ? undefined : 'Persons and Software Systems are added on the Landscape'} onClick={() => addElement('Person')}>Add Person</button>
+              <button type="button" disabled={!isLandscape} title={isLandscape ? undefined : 'Persons and Software Systems are added on the Landscape'} onClick={() => addElement('Software System')}>Add Software System</button>
               <button type="button" aria-pressed={connecting} onClick={toggleConnecting}>
                 {connecting ? 'Cancel connect' : 'Connect'}
               </button>
@@ -339,11 +416,11 @@ export function App() {
             }}
           >
             <svg className="proto-canvas__edges" aria-hidden>
-              {landscape.rels.map((r) => {
+              {view.relationships.map((r) => {
                 const a = model.elements.find((e) => e.id === r.from)!
                 const b = model.elements.find((e) => e.id === r.to)!
-                const pa = landscape.pos.get(a.id)!
-                const pb = landscape.pos.get(b.id)!
+                const pa = view.elements.find((v) => v.element.id === a.id)!
+                const pb = view.elements.find((v) => v.element.id === b.id)!
                 const x1 = pa.x + widthOf(a) / 2
                 const y1 = pa.y + (a.type === 'Person' ? 70 : 48)
                 const x2 = pb.x + widthOf(b) / 2
@@ -381,11 +458,11 @@ export function App() {
                 </marker>
               </defs>
             </svg>
-            {landscape.members.length === 0 ? (
-              <div className="vc__empty">Empty Landscape - add elements</div>
+            {view.elements.length === 0 ? (
+              <div className="vc__empty">{isLandscape ? 'Empty Landscape - add elements' : `Empty ${view.title}`}</div>
             ) : (
-              landscape.members.map((el) => {
-                const p = landscape.pos.get(el.id)!
+              view.elements.map(({ element: el, x, y }) => {
+                const p = { x, y }
                 const shape = el.shape ?? 'box'
                 return (
                   <button
@@ -410,6 +487,10 @@ export function App() {
                     onClick={(e) => {
                       e.stopPropagation()
                       if (!connectClick(el)) setSelectedId(el.id)
+                    }}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation()
+                      if (!connecting) openContext(el)
                     }}
                   >
                     {el.type === 'Person' ? <PersonGlyph /> : null}
