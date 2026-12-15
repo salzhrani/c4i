@@ -1,5 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ReactFlow,
+  Background,
+  BackgroundVariant,
+  Handle,
+  Position,
+  MarkerType,
+  useNodesState,
+  type Edge,
+  type Node,
+  type NodeProps,
+  type NodeTypes,
+  type ReactFlowInstance,
+} from '@xyflow/react'
+import '@xyflow/react/dist/style.css'
+import {
   addLandscapeElement,
   addRelationship,
   addScopedElement,
@@ -23,7 +38,7 @@ import { exampleModel } from './model/example'
 import { canDrill, canOpenComponentDiagram, componentStack, containerStack, contextStack, deriveDiagram } from './model/derive'
 import { downloadMermaid } from './model/mermaid'
 import { downloadModel, loadDraft, parseModel, saveDraft, slugify } from './model/persist'
-import { externalColorFor, newId, type ContainerShape, type Element, type ElementType, type Model, type Pos, type Scope } from './model/types'
+import { externalColorFor, newId, type ContainerShape, type Element, type ElementType, type Model, type Scope } from './model/types'
 
 const LANDSCAPE: Scope = { level: 'landscape' }
 
@@ -42,6 +57,79 @@ function PersonGlyph() {
     </svg>
   )
 }
+
+// --- React Flow rendering: Element nodes keep the C4 card visuals; boundaries are
+// non-interactive nodes behind them. Pan/zoom/fit come from the library. ---
+type ElementNodeData = {
+  el: Element
+  shape: string
+  isExternal: boolean
+  showTech: boolean
+  extColor?: string
+  connectFrom: boolean
+  chips: string[]
+}
+type BoundaryNodeData = { label: string; sub: string }
+type ElNode = Node<ElementNodeData, 'element'>
+type BdNode = Node<BoundaryNodeData, 'boundary'>
+type RenderNode = ElNode | BdNode
+
+function ElementNode({ data, selected }: NodeProps<ElNode>) {
+  const { el, shape, isExternal, showTech, extColor, connectFrom, chips } = data
+  return (
+    <div
+      className={[
+        'diagram-element',
+        `diagram-element--${el.type.replace(/\s+/g, '-').toLowerCase()}`,
+        shape === 'datastore' ? 'diagram-element--datastore' : shape === 'queue' ? 'diagram-element--queue' : '',
+        isExternal ? 'diagram-element--external' : '',
+        selected ? 'diagram-element--selected' : '',
+        connectFrom ? 'diagram-element--connect-from' : '',
+      ].filter(Boolean).join(' ')}
+      style={extColor ? ({ '--ext-color': extColor } as React.CSSProperties) : undefined}
+    >
+      <Handle type="target" id="tt" position={Position.Top} />
+      <Handle type="target" id="tr" position={Position.Right} />
+      <Handle type="target" id="tb" position={Position.Bottom} />
+      <Handle type="target" id="tl" position={Position.Left} />
+      <Handle type="source" id="st" position={Position.Top} />
+      <Handle type="source" id="sr" position={Position.Right} />
+      <Handle type="source" id="sb" position={Position.Bottom} />
+      <Handle type="source" id="sl" position={Position.Left} />
+      {el.type === 'Person' ? <PersonGlyph /> : null}
+      {shape === 'datastore' ? <span className="datastore-cap" aria-hidden /> : null}
+      <span className="diagram-element__inner">
+        <span className="diagram-element__type">
+          {el.type}
+          {isExternal ? ' · External' : ''}
+        </span>
+        <span className="diagram-element__name">{el.name}</span>
+        {showTech ? <span className="diagram-element__tech">[{el.technology}]</span> : null}
+        <span className="diagram-element__desc">{el.description}</span>
+        {chips.length ? (
+          <span className="diagram-element__components">
+            {chips.map((name) => (
+              <span key={name}>{name}</span>
+            ))}
+          </span>
+        ) : null}
+      </span>
+      {shape === 'datastore' ? <span className="datastore-base" aria-hidden /> : null}
+    </div>
+  )
+}
+
+function BoundaryNode({ data }: NodeProps<BdNode>) {
+  return (
+    <div className="diagram-boundary" style={{ width: '100%', height: '100%' }} aria-hidden>
+      <span className="diagram-boundary__label">
+        {data.label} <span>[{data.sub}]</span>
+      </span>
+    </div>
+  )
+}
+
+const nodeTypes: NodeTypes = { element: ElementNode, boundary: BoundaryNode } as NodeTypes
 
 const widthOf = (el: Element) =>
   el.type === 'Container' && el.shape === 'datastore' ? 168 : el.type === 'Container' && el.shape === 'queue' ? 200 : 180
@@ -119,7 +207,6 @@ export function App() {
   const [error, setError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const surfaceRef = useRef<HTMLDivElement>(null)
-  const dragRef = useRef<{ id: string; tx: string; dx: number; dy: number } | null>(null)
   const modelRef = useRef(model)
   modelRef.current = model
 
@@ -168,15 +255,11 @@ export function App() {
   // containers), and the container around its components.
   const boundaries = (() => {
     const box = (els: typeof view.elements, pad: number, owner: Element) => {
-      // Clamp to the visible surface so borders near the origin/far edge are
-      // never cropped away by the surface's overflow:hidden.
-      const vw = surfaceRef.current?.clientWidth ?? Infinity
-      const vh = surfaceRef.current?.clientHeight ?? Infinity
-      const left = Math.max(0, Math.min(...els.map((v) => v.x)) - pad)
-      const top = Math.max(0, Math.min(...els.map((v) => v.y)) - pad)
-      const right = Math.min(vw, Math.max(...els.map((v) => v.x + widthOf(v.element))) + pad)
-      const bottom = Math.min(vh, Math.max(...els.map((v) => v.y + heightOf(v.element, model))) + pad)
-      return { left, top, width: Math.max(0, right - left), height: Math.max(0, bottom - top), owner }
+      const left = Math.min(...els.map((v) => v.x)) - pad
+      const top = Math.min(...els.map((v) => v.y)) - pad
+      const right = Math.max(...els.map((v) => v.x + widthOf(v.element))) + pad
+      const bottom = Math.max(...els.map((v) => v.y + heightOf(v.element, model))) + pad
+      return { left, top, width: right - left, height: bottom - top, owner }
     }
     const prim = view.elements.filter((v) => v.primary)
     if (!prim.length) return []
@@ -240,36 +323,135 @@ export function App() {
     setSelectedId(elId)
   }
 
-  // Relationship geometry, shared by the line layer (below elements) and the
-  // label layer (above elements, so long labels on short edges stay readable).
-  const relGeom = view.relationships.flatMap((r) => {
-    const a = model.elements.find((e) => e.id === r.from)
-    const b = model.elements.find((e) => e.id === r.to)
-    const pa = view.elements.find((v) => v.element.id === r.from)
-    const pb = view.elements.find((v) => v.element.id === r.to)
-    if (!a || !b || !pa || !pb) return []
-    const x1 = pa.x + widthOf(a) / 2
-    const y1 = pa.y + heightOf(a, model) / 2
-    const x2 = pb.x + widthOf(b) / 2
-    const y2 = pb.y + heightOf(b, model) / 2
-    const dx = x2 - x1
-    const dy = y2 - y1
-    const dist = Math.hypot(dx, dy) || 1
-    const ux = dx / dist
-    const uy = dy / dist
-    const reach = (el: Element) =>
-      Math.min(
-        ux !== 0 ? widthOf(el) / 2 / Math.abs(ux) : Infinity,
-        uy !== 0 ? heightOf(el, model) / 2 / Math.abs(uy) : Infinity,
-        dist / 2,
-      )
-    return [{
-      r, x1, y1, x2, y2,
-      vx1: x1 + ux * reach(a), vy1: y1 + uy * reach(a),
-      vx2: x2 - ux * reach(b), vy2: y2 - uy * reach(b),
-      isSelected: selectedId === r.id,
-    }]
-  })
+  // React Flow state: nodes are rebuilt from the derived view whenever the model,
+  // selection, or connect source changes; drags apply locally via onNodesChange
+  // and commit to the model (one history step) on drag stop.
+  const rfRef = useRef<ReactFlowInstance<RenderNode, Edge> | null>(null)
+  const [rfReady, setRfReady] = useState(false)
+  const fittedFor = useRef<string | null>(null)
+  const [rfNodes, setRfNodes, onRfNodesChange] = useNodesState<RenderNode>([])
+
+  useEffect(() => {
+    const boundaryNodes: RenderNode[] = boundaries.map((b) => ({
+      id: `boundary:${b.owner.id}`,
+      type: 'boundary',
+      position: { x: b.left, y: b.top },
+      draggable: false,
+      selectable: false,
+      deletable: false,
+      zIndex: -1,
+      style: { width: b.width, height: b.height },
+      data: { label: b.owner.name, sub: b.owner.type },
+    }))
+    const elementNodes: RenderNode[] = view.elements.map((v) => {
+      const el = v.element
+      const shape = el.type === 'Container' ? (el.shape ?? 'box') : 'box'
+      const isExternal = el.type === 'Software System' && !!el.external
+      return {
+        id: el.id,
+        type: 'element',
+        position: { x: v.x, y: v.y },
+        selected: selectedId === el.id,
+        draggable: !connecting,
+        deletable: false,
+        data: {
+          el,
+          shape,
+          isExternal,
+          showTech: (el.type === 'Container' || el.type === 'Component') && !!el.technology,
+          extColor: isExternal ? externalColorFor(el.id) : undefined,
+          connectFrom: connectFromId === el.id,
+          chips:
+            scope.level === 'container' && el.type === 'Container' && shape === 'box'
+              ? model.elements.filter((e) => e.parentId === el.id && e.type === 'Component').map((c) => c.name)
+              : [],
+        },
+      } as RenderNode
+    })
+    setRfNodes([...boundaryNodes, ...elementNodes])
+  }, [view, model, selectedId, connectFromId, connecting, scope])
+
+  // Frame the whole diagram (elements + boundaries) when the shown element set
+  // changes (diagram switch, import, add/delete) - only once the node state
+  // actually matches the current view, so we never fit stale nodes. The viewport
+  // is computed from our own bounds, avoiding fitView's measurement race.
+  const fitToView = () => {
+    const surface = surfaceRef.current
+    const inst = rfRef.current
+    if (!surface || !inst || !view.elements.length) return
+    const w = surface.clientWidth
+    const h = surface.clientHeight
+    if (!w || !h) return
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+    for (const v of view.elements) {
+      minX = Math.min(minX, v.x); minY = Math.min(minY, v.y)
+      maxX = Math.max(maxX, v.x + widthOf(v.element)); maxY = Math.max(maxY, v.y + heightOf(v.element, model))
+    }
+    for (const b of boundaries) {
+      minX = Math.min(minX, b.left); minY = Math.min(minY, b.top)
+      maxX = Math.max(maxX, b.left + b.width); maxY = Math.max(maxY, b.top + b.height)
+    }
+    const bw = maxX - minX
+    const bh = maxY - minY
+    if (!bw || !bh || !isFinite(bw)) return
+    const zoom = Math.min(1.2, Math.max(0.15, Math.min(w / bw, h / bh) * 0.92))
+    inst.setViewport(
+      { x: (w - bw * zoom) / 2 - minX * zoom, y: (h - bh * zoom) / 2 - minY * zoom, zoom },
+      { duration: 0 },
+    )
+  }
+
+  const fittedKey = `${view.id}:${view.elements.map((v) => v.element.id).sort().join(',')}`
+  useEffect(() => {
+    if (!rfReady || !rfRef.current || !rfNodes.length || fittedFor.current === fittedKey) return
+    const nodeIds = rfNodes.filter((n) => n.type === 'element').map((n) => n.id).sort().join(',')
+    const viewIds = view.elements.map((v) => v.element.id).sort().join(',')
+    if (nodeIds !== viewIds) return
+    fittedFor.current = fittedKey
+    const t = requestAnimationFrame(fitToView)
+    return () => cancelAnimationFrame(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rfReady, rfNodes, fittedKey, view])
+
+  const rfEdges: Edge[] = useMemo(
+    () =>
+      view.relationships.flatMap((r) => {
+        const pa = view.elements.find((v) => v.element.id === r.from)
+        const pb = view.elements.find((v) => v.element.id === r.to)
+        if (!pa || !pb) return []
+        const dx = pb.x + widthOf(pb.element) / 2 - (pa.x + widthOf(pa.element) / 2)
+        const dy = pb.y + heightOf(pb.element, model) / 2 - (pa.y + heightOf(pa.element, model) / 2)
+        const horiz = Math.abs(dx) >= Math.abs(dy)
+        const sourceHandle = horiz ? (dx >= 0 ? 'sr' : 'sl') : dy >= 0 ? 'sb' : 'st'
+        const targetHandle = horiz ? (dx >= 0 ? 'tl' : 'tr') : dy >= 0 ? 'tt' : 'tb'
+        const isSelected = selectedId === r.id
+        return [
+          {
+            id: r.id,
+            source: r.from,
+            target: r.to,
+            sourceHandle,
+            targetHandle,
+            type: 'straight',
+            label: r.description || undefined,
+            selected: isSelected,
+            // Above the nodes so labels stay readable where an edge passes a box.
+            zIndex: 5,
+            markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
+            style: {
+              strokeDasharray: '6 4',
+              strokeWidth: isSelected ? 2.5 : 1.5,
+              stroke: isSelected ? '#0f6e6a' : '#4a5a6a',
+            },
+            labelStyle: { fontSize: 11, fill: isSelected ? '#0f6e6a' : '#5a6a75', fontWeight: isSelected ? 650 : 400 },
+            labelBgStyle: { fill: '#f3efe6', fillOpacity: 0.88 },
+            labelBgPadding: [4, 2] as [number, number],
+            labelBgBorderRadius: 3,
+          } as Edge,
+        ]
+      }),
+    [view, model, selectedId],
+  )
   const isLandscape = scope.level === 'landscape'
   // A scope can become invalid (system toggled External / removed via undo or import):
   // truncate to the nearest surviving ancestor instead of resetting to Landscape.
@@ -485,42 +667,6 @@ export function App() {
       stopConnecting()
       setNav((n) => [...n, { level: 'component', containerId: addComponentTarget }])
     }
-  }
-
-  const onElementPointerDown = (e: React.PointerEvent<HTMLButtonElement>, el: Element, p: Pos) => {
-    if (connecting) return // click (not drag) picks connect endpoints
-    setSelectedId(el.id)
-    const rect = surfaceRef.current?.getBoundingClientRect()
-    if (!rect) return
-    e.currentTarget.setPointerCapture?.(e.pointerId)
-    // Grab offset from the stored layout position, via the element's own rect:
-    // the rendered rect can sit offset from (p.x, p.y) (e.g. Person margin-top
-    // for its glyph), and that offset must not become a jump on first move.
-    const elRect = e.currentTarget.getBoundingClientRect()
-    dragRef.current = {
-      id: el.id,
-      tx: `drag:${el.id}:${newId()}`,
-      dx: e.clientX - elRect.left + (elRect.left - rect.left - p.x),
-      dy: e.clientY - elRect.top + (elRect.top - rect.top - p.y),
-    }
-  }
-
-  const onElementPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    const drag = dragRef.current
-    const rect = surfaceRef.current?.getBoundingClientRect()
-    if (!drag || !rect) return
-    commit(
-      moveElement(model, view.id, drag.id, {
-        x: e.clientX - rect.left - drag.dx,
-        y: e.clientY - rect.top - drag.dy,
-      }),
-      drag.tx,
-    )
-  }
-
-  const endDrag = () => {
-    dragRef.current = null
-    endTx()
   }
 
   return (
@@ -783,138 +929,51 @@ export function App() {
               <button type="button" aria-pressed={connecting} onClick={toggleConnecting}>
                 {connecting ? 'Cancel connect' : 'Connect'}
               </button>
+              <button type="button" title="Fit the whole diagram in view" onClick={fitToView}>
+                Fit view
+              </button>
             </div>
           </div>
-          <div
-            className="diagram-surface"
-            ref={surfaceRef}
-            onClick={() => {
-              if (connecting) stopConnecting()
-              setSelectedId(null)
-            }}
-          >
-            {boundaries.map((b) => (
-              <div
-                key={b.owner.id}
-                className="diagram-boundary"
-                style={{ left: b.left, top: b.top, width: b.width, height: b.height }}
-                aria-hidden
-              >
-                <span className="diagram-boundary__label">
-                  {b.owner.name} <span>[{b.owner.type}]</span>
-                </span>
-              </div>
-            ))}
-            <svg className="diagram-surface__relationships" aria-hidden>
-              {relGeom.map(({ r, x1, y1, x2, y2, vx1, vy1, vx2, vy2, isSelected }) => {
-                const selectRel = (e: React.MouseEvent) => {
-                  e.stopPropagation()
-                  setSelectedId(r.id)
-                }
-                return (
-                  <g key={r.id}>
-                    <line
-                      x1={x1} y1={y1} x2={x2} y2={y2}
-                      className="relationship-hit"
-                      onClick={selectRel}
-                    />
-                    <line
-                      x1={vx1} y1={vy1} x2={vx2} y2={vy2}
-                      className={`relationship${isSelected ? ' relationship--selected' : ''}`}
-                      markerEnd="url(#arrow)"
-                    />
-                  </g>
-                )
-              })}
-              <defs>
-                <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
-                  <path d="M0,0 L6,3 L0,6 Z" className="relationship-arrow" />
-                </marker>
-              </defs>
-            </svg>
+          <div className="diagram-surface" ref={surfaceRef}>
             {view.elements.length === 0 ? (
               <div className="vc__empty">{isLandscape ? 'Empty Landscape - add elements' : `Empty ${view.title}`}</div>
             ) : (
-              view.elements.map(({ element: el, x, y }) => {
-                const p = { x, y }
-                const shape = el.type === 'Container' ? (el.shape ?? 'box') : 'box'
-                const isExternal = el.type === 'Software System' && !!el.external
-                const showTech = (el.type === 'Container' || el.type === 'Component') && !!el.technology
-                return (
-                  <button
-                    key={el.id}
-                    type="button"
-                    className={[
-                      'diagram-element',
-                      `diagram-element--${el.type.replace(/\s+/g, '-').toLowerCase()}`,
-                      shape === 'datastore' ? 'diagram-element--datastore' : shape === 'queue' ? 'diagram-element--queue' : '',
-                      isExternal ? 'diagram-element--external' : '',
-                      selectedId === el.id ? 'diagram-element--selected' : '',
-                      connectFromId === el.id ? 'diagram-element--connect-from' : '',
-                    ].filter(Boolean).join(' ')}
-                    style={
-                      {
-                        left: p.x,
-                        top: p.y,
-                        ...(isExternal ? { '--ext-color': externalColorFor(el.id) } : {}),
-                      } as React.CSSProperties
-                    }
-                    onPointerDown={(e) => {
-                      e.stopPropagation()
-                      onElementPointerDown(e, el, p)
-                    }}
-                    onPointerMove={onElementPointerMove}
-                    onPointerUp={endDrag}
-                    onPointerCancel={endDrag}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      if (!connectClick(el)) setSelectedId(el.id)
-                    }}
-                    onDoubleClick={(e) => {
-                      e.stopPropagation()
-                      drill(el)
-                    }}
-                  >
-                    {el.type === 'Person' ? <PersonGlyph /> : null}
-                    {shape === 'datastore' ? <span className="datastore-cap" aria-hidden /> : null}
-                    <span className="diagram-element__inner">
-                      <span className="diagram-element__type">
-                        {el.type}
-                        {isExternal ? ' · External' : ''}
-                      </span>
-                      <span className="diagram-element__name">{el.name}</span>
-                      {showTech ? <span className="diagram-element__tech">[{el.technology}]</span> : null}
-                      <span className="diagram-element__desc">{el.description}</span>
-                      {scope.level === 'container' && el.type === 'Container' && shape === 'box' ? (
-                        <span className="diagram-element__components">
-                          {model.elements
-                            .filter((e) => e.parentId === el.id && e.type === 'Component')
-                            .map((c) => (
-                              <span key={c.id}>{c.name}</span>
-                            ))}
-                        </span>
-                      ) : null}
-                    </span>
-                    {shape === 'datastore' ? <span className="datastore-base" aria-hidden /> : null}
-                  </button>
-                )
-              })
+              <ReactFlow
+                nodes={rfNodes}
+                edges={rfEdges}
+                nodeTypes={nodeTypes}
+                onNodesChange={onRfNodesChange}
+                onNodeClick={(_, node) => {
+                  if (node.type !== 'element') return
+                  const el = model.elements.find((e) => e.id === node.id)
+                  if (el && !connectClick(el)) setSelectedId(el.id)
+                }}
+                onNodeDoubleClick={(_, node) => {
+                  const el = model.elements.find((e) => e.id === node.id)
+                  if (el) drill(el)
+                }}
+                onNodeDragStop={(_, node) => {
+                  if (node.type === 'element') commit(moveElement(model, view.id, node.id, node.position))
+                }}
+                onEdgeClick={(_, edge) => setSelectedId(edge.id)}
+                onPaneClick={() => {
+                  if (connecting) stopConnecting()
+                  setSelectedId(null)
+                }}
+                onInit={(instance) => {
+                  rfRef.current = instance
+                  setRfReady(true)
+                }}
+                nodesDraggable={!connecting}
+                nodesConnectable={false}
+                elementsSelectable
+                deleteKeyCode={null}
+                minZoom={0.15}
+                maxZoom={2.5}
+              >
+                <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="rgba(26, 35, 50, 0.14)" />
+              </ReactFlow>
             )}
-            <svg className="diagram-surface__relationship-labels" aria-hidden>
-              {relGeom.map(({ r, vx1, vy1, vx2, vy2, isSelected }) => (
-                <text
-                  key={r.id}
-                  x={(vx1 + vx2) / 2} y={(vy1 + vy2) / 2 - 6}
-                  className={`relationship-label${isSelected ? ' relationship-label--selected' : ''}`}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setSelectedId(r.id)
-                  }}
-                >
-                  {r.description}
-                </text>
-              ))}
-            </svg>
           </div>
         </main>
       </div>
