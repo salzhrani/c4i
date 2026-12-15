@@ -1,0 +1,451 @@
+/* PROTOTYPE styles — intentionally not production design tokens */
+
+:root {
+  --ink: #1a2332;
+  --ink-muted: #5a6a7a;
+  --paper: #f3efe6;
+  --panel: #fffdf8;
+  --line: #d4cfc3;
+  --accent: #0f6e6a;
+  --accent-soft: #d7eeec;
+  --person: #084c61;
+  --system: #0f6e6a;
+  --system-ext: #6b7280;
+  --danger-ish: #8b3a3a;
+  --font: 'DM Sans', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  font-family: var(--font);
+  color: var(--ink);
+  background: var(--paper);
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* —— Fake canvas —— */
+
+.proto-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 320px;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 20% 10%, rgba(15, 110, 106, 0.08), transparent 40%),
+    linear-gradient(180deg, #ebe6db 0%, #e2ddd1 100%);
+  background-image:
+    linear-gradient(rgba(26, 35, 50, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(26, 35, 50, 0.04) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.proto-canvas--dimmed::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(26, 35, 50, 0.12);
+  pointer-events: none;
+}
+
+.proto-canvas__edges {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.proto-edge {
+  stroke: #4a5a6a;
+  stroke-width: 1.5;
+  fill: none;
+}
+
+.proto-edge-arrow {
+  fill: #4a5a6a;
+}
+
+.proto-edge-label {
+  fill: var(--ink-muted);
+  font-size: 10px;
+  font-family: var(--font);
+  text-anchor: middle;
+}
+
+.proto-node {
+  position: absolute;
+  width: 180px;
+  padding: 0.55rem 0.65rem 0.65rem;
+  border: 1.5px solid transparent;
+  border-radius: 4px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  box-shadow: 0 2px 0 rgba(26, 35, 50, 0.08);
+}
+
+.proto-node__type {
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.85;
+}
+
+.proto-node__name {
+  font-weight: 650;
+  font-size: 0.9rem;
+  line-height: 1.2;
+}
+
+.proto-node__desc {
+  font-size: 0.72rem;
+  line-height: 1.3;
+  opacity: 0.9;
+}
+
+.proto-node--person {
+  /* Label box under the glyph — matches c4model.com person cards */
+  background: #e8f7e9;
+  border: 2px solid #3d8b40;
+  color: #1e4d20;
+  border-radius: 4px;
+  padding-top: 0.55rem;
+  align-items: center;
+  text-align: center;
+  margin-top: 44px;
+}
+
+.proto-person-glyph {
+  position: absolute;
+  top: -48px;
+  left: 50%;
+  transform: translateX(-50%);
+  stroke: #3d8b40;
+  stroke-width: 3.5;
+  stroke-linejoin: round;
+  fill: none;
+}
+
+.proto-node--person .proto-node__type {
+  opacity: 0.75;
+}
+
+.proto-node--person .proto-node__desc {
+  opacity: 0.85;
+}
+
+.proto-node--software-system {
+  background: #e4f4f2;
+  border-color: var(--system);
+  color: var(--system);
+}
+
+.proto-node--container {
+  background: #e8f1fb;
+  border-color: #2f6fad;
+  color: #1a4470;
+}
+
+.proto-node__inner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.proto-node__tech {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  opacity: 0.85;
+}
+
+/* Datastore — C4 cylinder */
+.proto-node--datastore {
+  width: 168px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #1a4470;
+  box-shadow: none;
+  align-items: stretch;
+  text-align: center;
+  gap: 0;
+}
+
+.proto-cyl-cap,
+.proto-cyl-base {
+  display: block;
+  height: 22px;
+  border: 2px solid #2f6fad;
+  background: #d4e4f7;
+  flex-shrink: 0;
+}
+
+.proto-cyl-cap {
+  border-radius: 50%;
+  border-bottom-color: rgba(47, 111, 173, 0.35);
+  z-index: 2;
+  margin-bottom: -12px;
+}
+
+.proto-cyl-base {
+  border-radius: 50%;
+  margin-top: -12px;
+  z-index: 2;
+  background: #bdd4f0;
+}
+
+.proto-node--datastore .proto-node__inner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin: 0 2px;
+  padding: 1rem 0.65rem 0.85rem;
+  background: #cfe0f5;
+  border-left: 2px solid #2f6fad;
+  border-right: 2px solid #2f6fad;
+  z-index: 1;
+}
+
+/* Queue — horizontal pipe with ribs (message broker) */
+.proto-node--queue {
+  width: 200px;
+  min-height: 88px;
+  border-radius: 999px;
+  border: 2px solid #6b4f9a;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      #efe8f8 0 18px,
+      #e0d4f0 18px 20px
+    );
+  color: #3d2a5c;
+  align-items: center;
+  text-align: center;
+  padding: 0.65rem 1.4rem;
+  box-shadow: inset 0 0 0 1px rgba(107, 79, 154, 0.25);
+}
+
+.proto-node--queue .proto-node__inner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  align-items: center;
+}
+
+.proto-node--external {
+  background: #f0f0f0;
+  border-color: var(--system-ext);
+  color: var(--system-ext);
+  border-style: dashed;
+}
+
+.proto-node--selected {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+/* —— Variant C: Navigator —— */
+
+.vc {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  height: 100%;
+}
+
+.vc__top {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.55rem 0.9rem;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.vc__brand {
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: #9fd9d4;
+}
+
+.vc__path {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  opacity: 0.75;
+}
+
+.vc__actions {
+  margin-left: auto;
+  display: flex;
+  gap: 0.4rem;
+}
+
+.vc__actions button {
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: transparent;
+  color: inherit;
+  padding: 0.35rem 0.7rem;
+  border-radius: 6px;
+}
+
+.vc__primary {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+}
+
+.vc__split {
+  display: grid;
+  grid-template-columns: minmax(260px, 320px) 1fr;
+  min-height: 0;
+}
+
+.vc__nav {
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  min-height: 0;
+}
+
+.vc__nav-title {
+  margin: 0;
+  padding: 0.75rem 0.85rem 0.35rem;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+
+.vc__tree {
+  list-style: none;
+  margin: 0;
+  padding: 0 0.5rem 0.5rem;
+  overflow: auto;
+  flex: 1;
+}
+
+.vc__tree-item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 0.4rem 0.5rem;
+  border-radius: 6px;
+  color: var(--ink);
+}
+
+.vc__tree-item:hover {
+  background: #ebe6db;
+}
+
+.vc__tree-item.is-selected {
+  background: var(--accent-soft);
+}
+
+.vc__tree-kind {
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.vc__props-inline {
+  border-top: 1px solid var(--line);
+  padding-bottom: 0.85rem;
+}
+
+.vc__sel-type {
+  margin: 0 0.85rem;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.vc__sel-name {
+  margin: 0.2rem 0.85rem 0;
+  font-weight: 650;
+}
+
+.vc__sel-desc,
+.vc__hint {
+  margin: 0.35rem 0.85rem 0;
+  font-size: 0.82rem;
+  color: var(--ink-muted);
+  line-height: 1.35;
+}
+
+.vc__preview {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 0;
+}
+
+.vc__preview-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.4rem 0.75rem;
+  font-size: 0.8rem;
+  background: #ebe6db;
+  border-bottom: 1px solid var(--line);
+}
+
+.vc__preview-bar button {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 6px;
+  padding: 0.25rem 0.55rem;
+}
+
+.proto-node--component {
+  background: #eef3ec;
+  border-color: #5b7a5e;
+  color: #2c4630;
+}
+
+.vc__empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  color: var(--ink-muted);
+  font-size: 0.95rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+.vc__error {
+  margin: 0.35rem 0.85rem 0;
+  font-size: 0.82rem;
+  color: var(--danger-ish);
+  line-height: 1.35;
+}
+
+.vc__actions input[type='file'] {
+  display: none;
+}
