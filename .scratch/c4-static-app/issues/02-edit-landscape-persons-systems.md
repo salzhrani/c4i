@@ -1,0 +1,11 @@
+# 02: Edit Persons and Software Systems on the Landscape
+
+**What to build:** Add, move, rename, and select **Person** and **Software System** on the **Landscape**, edit name/description in the side panel, and undo/redo those edits.
+
+**Blocked by:** 01: Bootable empty Model with file + draft persistence
+
+**Status:** ready-for-agent
+
+- [ ] User can add a **Person** and a **Software System** to the **Landscape**
+- [ ] User can move, select, rename, and edit description via the property panel
+- [ ] Undo/redo reverses and reapplies those edits
