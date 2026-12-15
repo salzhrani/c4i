@@ -6,6 +6,10 @@
 
 **Status:** ready-for-agent
 
-- [ ] User can add a **Person** and a **Software System** to the **Landscape**
-- [ ] User can move, select, rename, and edit description via the property panel
-- [ ] Undo/redo reverses and reapplies those edits
+- [x] User can add a **Person** and a **Software System** to the **Landscape**
+- [x] User can move, select, rename, and edit description via the property panel
+- [x] Undo/redo reverses and reapplies those edits
+
+## Comments
+
+- Closed: implemented and merged to `integration/c4-static-app` (eac6166 (merge 57b4499)).

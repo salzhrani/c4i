@@ -6,6 +6,10 @@
 
 **Status:** ready-for-agent
 
-- [ ] User can create a directed **Relationship** between two **Landscape** **Elements**
-- [ ] User can edit the **Relationship** description
-- [ ] The edge appears on the canvas with a visible label
+- [x] User can create a directed **Relationship** between two **Landscape** **Elements**
+- [x] User can edit the **Relationship** description
+- [x] The edge appears on the canvas with a visible label
+
+## Comments
+
+- Closed: implemented and merged to `integration/c4-static-app` (db51d1c (merge 6d81086)).

@@ -6,7 +6,11 @@
 
 **Status:** ready-for-agent
 
-- [ ] User can toggle a **Software System** between in-scope and **External**
-- [ ] Opening an in-scope system shows its **Context** **Diagram** with membership derived from scope and **Relationships**
-- [ ] Layout positions on **Context** are independent of the **Landscape**
-- [ ] Breadcrumb returns to the **Landscape**; **External** systems cannot be drilled into
+- [x] User can toggle a **Software System** between in-scope and **External**
+- [x] Opening an in-scope system shows its **Context** **Diagram** with membership derived from scope and **Relationships**
+- [x] Layout positions on **Context** are independent of the **Landscape**
+- [x] Breadcrumb returns to the **Landscape**; **External** systems cannot be drilled into
+
+## Comments
+
+- Closed: implemented and merged to `integration/c4-static-app` (66e38a3 (merge dc4b185)).
