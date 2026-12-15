@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   addLandscapeElement,
   addRelationship,
+  addScopedElement,
   commitHistory,
   deleteRelationship,
   endHistoryTx,
@@ -13,9 +14,9 @@ import {
   updateRelationship,
   type HistoryState,
 } from './model/history'
-import { canDrill, deriveDiagram, hasDescendants } from './model/derive'
+import { canDrill, canOpenComponentDiagram, componentStack, containerStack, deriveDiagram, hasDescendants } from './model/derive'
 import { downloadModel, loadDraft, parseModel, saveDraft, slugify } from './model/persist'
-import { newId, type Element, type ElementType, type Model, type Pos, type Scope } from './model/types'
+import { newId, type ContainerShape, type Element, type ElementType, type Model, type Pos, type Scope } from './model/types'
 
 const LANDSCAPE: Scope = { level: 'landscape' }
 
@@ -31,12 +32,14 @@ function PersonGlyph() {
 const widthOf = (el: Element) =>
   el.shape === 'datastore' ? 168 : el.shape === 'queue' ? 200 : 180
 
-function TreeRows({ model, parentId, selectedId, onSelect, onOpenContext, depth = 0 }: {
+function TreeRows({ model, parentId, selectedId, onSelect, onOpenContext, onOpenContainers, onOpenComponents, depth = 0 }: {
   model: Model
   parentId: string | null
   selectedId: string | null
   onSelect: (id: string | null) => void
   onOpenContext: (el: Element) => void
+  onOpenContainers: (el: Element) => void
+  onOpenComponents: (el: Element) => void
   depth?: number
 }) {
   return (
@@ -54,12 +57,24 @@ function TreeRows({ model, parentId, selectedId, onSelect, onOpenContext, depth 
               {el.name}
             </button>
             {parentId === null && el.type === 'Software System' && !el.external ? (
-              <button type="button" className="vc__tree-item" onClick={() => onOpenContext(el)}>
+              <>
+                <button type="button" className="vc__tree-item" onClick={() => onOpenContext(el)}>
+                  <span className="vc__tree-kind">Diagram</span>
+                  Context
+                </button>
+                <button type="button" className="vc__tree-item" onClick={() => onOpenContainers(el)}>
+                  <span className="vc__tree-kind">Diagram</span>
+                  Containers
+                </button>
+              </>
+            ) : null}
+            {el.type === 'Container' && canOpenComponentDiagram(model, el) ? (
+              <button type="button" className="vc__tree-item" onClick={() => onOpenComponents(el)}>
                 <span className="vc__tree-kind">Diagram</span>
-                Context
+                Components
               </button>
             ) : null}
-            <TreeRows model={model} parentId={el.id} selectedId={selectedId} onSelect={onSelect} onOpenContext={onOpenContext} depth={depth + 1} />
+            <TreeRows model={model} parentId={el.id} selectedId={selectedId} onSelect={onSelect} onOpenContext={onOpenContext} onOpenContainers={onOpenContainers} onOpenComponents={onOpenComponents} depth={depth + 1} />
           </li>
         ))}
     </ul>
@@ -102,9 +117,13 @@ export function App() {
   const scope = nav[nav.length - 1]
   const view = useMemo(() => deriveDiagram(model, scope), [model, scope])
   const isLandscape = scope.level === 'landscape'
-  // A context scope can become invalid (system toggled External / removed via undo or import).
+  // A scope can become invalid (system toggled External / removed via undo or import).
   useEffect(() => {
-    if (scope.level === 'context' && !canDrill(model.elements.find((e) => e.id === scope.systemId))) {
+    const invalid =
+      (scope.level === 'context' && !canDrill(model.elements.find((e) => e.id === scope.systemId))) ||
+      (scope.level === 'container' && !canDrill(model.elements.find((e) => e.id === scope.systemId))) ||
+      (scope.level === 'component' && !canOpenComponentDiagram(model, model.elements.find((e) => e.id === scope.containerId)))
+    if (invalid) {
       setNav([LANDSCAPE])
       setConnecting(false)
       setConnectFromId(null)
@@ -119,6 +138,32 @@ export function App() {
     setNav((n) => [...n, { level: 'context', systemId: el.id }])
     setSelectedId(el.id)
   }
+  const openContainers = (el: Element) => {
+    if (!canDrill(el)) return
+    stopConnecting()
+    setNav(containerStack(el.id))
+    setSelectedId(el.id)
+  }
+  const openComponents = (el: Element) => {
+    const stack = componentStack(model, el.id)
+    if (!stack) return
+    stopConnecting()
+    setNav(stack)
+    setSelectedId(el.id)
+  }
+  // Dblclick drill: Landscape->Context for systems; Context primary -> Containers,
+  // Context neighbours (ticket 04) -> their Context; Container primary -> Components.
+  // Neighbours below Context and leaf Components never drill.
+  const drill = (el: Element) => {
+    if (connecting) return
+    const ve = view.elements.find((v) => v.element.id === el.id)
+    if (!ve) return
+    if (scope.level === 'landscape') openContext(el)
+    else if (scope.level === 'context') {
+      if (ve.primary) openContainers(el)
+      else openContext(el)
+    } else if (scope.level === 'container' && ve.primary) openComponents(el)
+  }
   const truncateNav = (index: number) => {
     stopConnecting()
     setNav((n) => n.slice(0, index + 1))
@@ -129,6 +174,7 @@ export function App() {
       : model.elements.find((e) => e.id === (s.level === 'component' ? s.containerId : s.systemId))?.name ?? s.level
 
   const selected = model.elements.find((e) => e.id === selectedId) ?? null
+  const selectedViewEl = selected ? view.elements.find((v) => v.element.id === selected.id) ?? null : null
   // Relationship shown in current view (id may be a lifted-pair key, not a stored id).
   const selectedViewRel = view.relationships.find((r) => r.id === selectedId) ?? null
   const selectedRelSource = selectedViewRel?.sourceIds.length === 1
@@ -204,6 +250,45 @@ export function App() {
     setSelectedId(el.id)
   }
 
+  // Container add: offered on the system's Context (navigates into its Container
+  // diagram) and on the Container diagram itself.
+  const addContainerTarget =
+    scope.level === 'context' || scope.level === 'container' ? scope.systemId : null
+  const addContainer = () => {
+    if (!addContainerTarget || !canDrill(model.elements.find((e) => e.id === addContainerTarget))) return
+    const el: Element = {
+      id: newId(), type: 'Container', name: 'New Container', description: '',
+      shape: 'box', parentId: addContainerTarget,
+    }
+    commit(addScopedElement(model, el, { level: 'container', systemId: addContainerTarget }))
+    setSelectedId(el.id)
+    if (scope.level === 'context') {
+      stopConnecting()
+      setNav((n) => [...n, { level: 'container', systemId: addContainerTarget }])
+    }
+  }
+
+  // Component add: on the Component diagram, or from a primary Container selection
+  // on the Container diagram (navigates into its Component diagram).
+  const addComponentTarget =
+    scope.level === 'component'
+      ? scope.containerId
+      : scope.level === 'container' && selected?.type === 'Container' && selectedViewEl?.primary
+        ? selected.id
+        : null
+  const addComponent = () => {
+    if (!addComponentTarget || !canOpenComponentDiagram(model, model.elements.find((e) => e.id === addComponentTarget))) return
+    const el: Element = {
+      id: newId(), type: 'Component', name: 'New Component', description: '', parentId: addComponentTarget,
+    }
+    commit(addScopedElement(model, el, { level: 'component', containerId: addComponentTarget }))
+    setSelectedId(el.id)
+    if (scope.level === 'container') {
+      stopConnecting()
+      setNav((n) => [...n, { level: 'component', containerId: addComponentTarget }])
+    }
+  }
+
   const onNodePointerDown = (e: React.PointerEvent<HTMLButtonElement>, el: Element, p: Pos) => {
     if (connecting) return // click (not drag) picks connect endpoints
     setSelectedId(el.id)
@@ -272,7 +357,7 @@ export function App() {
                 <span className="vc__tree-kind">Diagram</span>
                 Landscape
               </button>
-              <TreeRows model={model} parentId={null} selectedId={selectedId} onSelect={setSelectedId} onOpenContext={openContext} />
+              <TreeRows model={model} parentId={null} selectedId={selectedId} onSelect={setSelectedId} onOpenContext={openContext} onOpenContainers={openContainers} onOpenComponents={openComponents} />
             </li>
           </ul>
           {error ? (
@@ -349,6 +434,43 @@ export function App() {
                     onBlur={endTx}
                   />
                 </label>
+                {selected.type === 'Container' || selected.type === 'Component' ? (
+                  <>
+                    <label className="vc__field">
+                      Technology
+                      <input
+                        value={selected.technology ?? ''}
+                        onChange={(e) => commit(updateElement(model, selected.id, { technology: e.target.value }), `edit:${selected.id}:technology`)}
+                        onBlur={endTx}
+                      />
+                    </label>
+                    {selected.type === 'Container' ? (
+                      <>
+                        <label className="vc__field">
+                          Shape
+                          <select
+                            value={selected.shape ?? 'box'}
+                            onChange={(e) => commit(updateElement(model, selected.id, { shape: e.target.value as ContainerShape }))}
+                          >
+                            <option value="box">Box</option>
+                            <option value="datastore">Datastore</option>
+                            <option value="queue">Queue</option>
+                          </select>
+                        </label>
+                        <button
+                          type="button"
+                          disabled={!selectedViewEl?.primary || !canOpenComponentDiagram(model, selected)}
+                          onClick={() => openComponents(selected)}
+                        >
+                          Open Components
+                        </button>
+                        {!selectedViewEl?.primary ? (
+                          <p className="vc__hint">Open Components from this container on its Container diagram.</p>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </>
+                ) : null}
                 {selected.type === 'Software System' ? (
                   <>
                     <label className="vc__field vc__field--inline">
@@ -369,6 +491,13 @@ export function App() {
                       onClick={() => openContext(selected)}
                     >
                       Open Context
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canDrill(selected) || (scope.level === 'container' && scope.systemId === selected.id)}
+                      onClick={() => openContainers(selected)}
+                    >
+                      Open Containers
                     </button>
                     {selected.external ? <p className="vc__hint">External systems cannot be opened.</p> : null}
                   </>
@@ -402,6 +531,8 @@ export function App() {
               </button>
               <button type="button" disabled={!isLandscape} title={isLandscape ? undefined : 'Persons and Software Systems are added on the Landscape'} onClick={() => addElement('Person')}>Add Person</button>
               <button type="button" disabled={!isLandscape} title={isLandscape ? undefined : 'Persons and Software Systems are added on the Landscape'} onClick={() => addElement('Software System')}>Add Software System</button>
+              <button type="button" disabled={!addContainerTarget || !canDrill(model.elements.find((e) => e.id === addContainerTarget))} title={addContainerTarget ? undefined : 'Open a Context or Container diagram to add a Container'} onClick={addContainer}>Add Container</button>
+              <button type="button" disabled={!addComponentTarget} title={addComponentTarget ? undefined : 'Open a Component diagram, or select a Container on its Container diagram, to add a Component'} onClick={addComponent}>Add Component</button>
               <button type="button" aria-pressed={connecting} onClick={toggleConnecting}>
                 {connecting ? 'Cancel connect' : 'Connect'}
               </button>
@@ -490,7 +621,7 @@ export function App() {
                     }}
                     onDoubleClick={(e) => {
                       e.stopPropagation()
-                      if (!connecting) openContext(el)
+                      drill(el)
                     }}
                   >
                     {el.type === 'Person' ? <PersonGlyph /> : null}

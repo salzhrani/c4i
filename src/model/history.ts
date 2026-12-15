@@ -1,4 +1,4 @@
-import { diagramId, type Element, type Model, type Pos, type Relationship } from './types.ts'
+import { diagramId, type Element, type Model, type Pos, type Relationship, type Scope } from './types.ts'
 
 const CAP = 100
 
@@ -58,14 +58,16 @@ export function redoHistory(state: HistoryState): HistoryState {
 export function updateElement(
   model: Model,
   id: string,
-  patch: Partial<Pick<Element, 'name' | 'description' | 'external'>>,
+  patch: Partial<Pick<Element, 'name' | 'description' | 'external' | 'technology' | 'shape'>>,
 ): Model {
   const el = model.elements.find((e) => e.id === id)
   if (!el) return model
   const unchanged =
     (patch.name === undefined || patch.name === el.name) &&
     (patch.description === undefined || patch.description === el.description) &&
-    (patch.external === undefined || patch.external === !!el.external)
+    (patch.external === undefined || patch.external === !!el.external) &&
+    (patch.technology === undefined || patch.technology === (el.technology ?? '')) &&
+    (patch.shape === undefined || patch.shape === (el.shape ?? 'box'))
   if (unchanged) return model
   return { ...model, elements: model.elements.map((e) => (e.id === id ? { ...e, ...patch } : e)) }
 }
@@ -104,13 +106,17 @@ export function deleteRelationship(model: Model, id: string): Model {
   return { ...model, relationships: model.relationships.filter((r) => r.id !== id) }
 }
 
-export function addLandscapeElement(model: Model, el: Element): Model {
-  const i = model.elements.filter((e) => e.parentId === null).length
+// Adds `el` with a grid position in `scope`'s diagram (its primary diagram).
+export function addScopedElement(model: Model, el: Element, scope: Scope): Model {
+  const i = model.elements.filter((e) => e.parentId === el.parentId).length
   const pos = { x: 40 + (i % 3) * 260, y: 40 + Math.floor(i / 3) * 180 }
-  const diagram = diagramId({ level: 'landscape' })
+  const diagram = diagramId(scope)
   return {
     ...model,
     elements: [...model.elements, el],
     layout: { ...model.layout, [diagram]: { ...model.layout[diagram], [el.id]: pos } },
   }
 }
+
+export const addLandscapeElement = (model: Model, el: Element): Model =>
+  addScopedElement(model, el, { level: 'landscape' })
