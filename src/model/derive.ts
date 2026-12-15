@@ -3,8 +3,8 @@ import { diagramId, type Element, type Model, type Scope } from './types.ts'
 export type ViewElement = { element: Element; x: number; y: number; primary: boolean }
 
 // A relationship as shown on a diagram. `sourceIds` are the stored flat
-// relationships it came from: 1 for an exact (or single-source lifted) edge,
-// >1 when several flat rels collapsed onto the same shown pair (display-only).
+// relationships it came from: 1 for an exact (or single-source lifted)
+// relationship, >1 when several flat rels collapsed onto the same shown pair.
 export type ViewRelationship = {
   id: string
   from: string
@@ -35,9 +35,13 @@ export function canOpenComponentDiagram(model: Model, el: Element | undefined | 
 }
 
 // Canonical breadcrumb stacks (Landscape -> Context -> Container -> Component).
-export const containerStack = (systemId: string): Scope[] => [
+export const contextStack = (systemId: string): Scope[] => [
   { level: 'landscape' },
   { level: 'context', systemId },
+]
+
+export const containerStack = (systemId: string): Scope[] => [
+  ...contextStack(systemId),
   { level: 'container', systemId },
 ]
 
@@ -154,9 +158,8 @@ export function deriveDiagram(model: Model, scope: Scope): View {
   if (scope.level === 'landscape') {
     const members = model.elements.filter((e) => e.parentId === null)
     const memberIds = new Set(members.map((e) => e.id))
-    const relationships: ViewRelationship[] = model.relationships
-      .filter((r) => memberIds.has(r.from) && memberIds.has(r.to))
-      .map((r) => ({ id: r.id, from: r.from, to: r.to, description: r.description, projected: false, sourceIds: [r.id] }))
+    // Like Context: lift every flat relationship to its root pair and dedupe.
+    const relationships = projectRelationships(model, memberIds, (el) => liftToSystem(model, el))
     return {
       scope, id, title: 'Landscape', relationships,
       elements: withPositions(model, id, members, memberIds),

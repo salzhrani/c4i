@@ -44,6 +44,9 @@ export function parseModel(text: string): Result {
     if (e.technology !== undefined && typeof e.technology !== 'string') return fail(`Element "${e.id}" technology must be a string.`)
     if (e.external !== undefined && typeof e.external !== 'boolean') return fail(`Element "${e.id}" external must be a boolean.`)
     if (e.shape !== undefined && (typeof e.shape !== 'string' || !SHAPES.has(e.shape))) return fail(`Element "${e.id}" has an invalid shape.`)
+    if (e.shape !== undefined && e.type !== 'Container') return fail(`Element "${e.id}" shape is only allowed on a Container.`)
+    if (e.external !== undefined && e.type !== 'Software System') return fail(`Element "${e.id}" external is only allowed on a Software System.`)
+    if (e.technology !== undefined && e.type !== 'Container' && e.type !== 'Component') return fail(`Element "${e.id}" technology is only allowed on a Container or Component.`)
     elements.push({
       id: e.id,
       type: e.type as Element['type'],
@@ -69,6 +72,7 @@ export function parseModel(text: string): Result {
   }
 
   const relationships: Relationship[] = []
+  const directedPairs = new Set<string>()
   for (const [i, r] of raw.relationships.entries()) {
     if (!isRecord(r)) return fail(`Relationship ${i} must be an object.`)
     if (typeof r.id !== 'string' || !r.id) return fail(`Relationship ${i} needs a non-empty id.`)
@@ -78,6 +82,9 @@ export function parseModel(text: string): Result {
     if (!byId.has(r.from) || !byId.has(r.to)) return fail(`Relationship "${r.id}" references a missing element.`)
     if (r.from === r.to) return fail(`Relationship "${r.id}" cannot link an element to itself.`)
     if (typeof r.description !== 'string') return fail(`Relationship "${r.id}" needs a description string.`)
+    const pair = `${r.from}->${r.to}`
+    if (directedPairs.has(pair)) return fail(`Duplicate directed relationship "${r.from}" -> "${r.to}".`)
+    directedPairs.add(pair)
     relationships.push({ id: r.id, from: r.from, to: r.to, description: r.description })
   }
 

@@ -1,4 +1,4 @@
-/* PROTOTYPE styles — intentionally not production design tokens */
+/* Styles - intentionally not production design tokens */
 
 :root {
   --ink: #1a2332;
@@ -40,9 +40,9 @@ button {
   cursor: pointer;
 }
 
-/* —— Fake canvas —— */
+/* - Diagram surface - */
 
-.proto-canvas {
+.diagram-surface {
   position: relative;
   width: 100%;
   height: 100%;
@@ -57,15 +57,7 @@ button {
   background-size: 24px 24px;
 }
 
-.proto-canvas--dimmed::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: rgba(26, 35, 50, 0.12);
-  pointer-events: none;
-}
-
-.proto-canvas__edges {
+.diagram-surface__relationships {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -73,22 +65,22 @@ button {
   pointer-events: none;
 }
 
-.proto-edge {
+.relationship {
   stroke: #4a5a6a;
   stroke-width: 1.5;
   fill: none;
 }
 
-.proto-edge-arrow {
+.relationship-arrow {
   fill: #4a5a6a;
 }
 
-.proto-edge-label {
+.relationship-label {
   fill: var(--ink-muted);
   font-size: 11px;
   font-family: var(--font);
   text-anchor: middle;
-  /* Halo so the label stays readable over the grid/edges. */
+  /* Halo so the label stays readable over the grid/relationships. */
   paint-order: stroke;
   stroke: #f3efe6;
   stroke-width: 4px;
@@ -97,17 +89,17 @@ button {
   cursor: pointer;
 }
 
-.proto-edge--selected {
+.relationship--selected {
   stroke: var(--accent);
   stroke-width: 2.5;
 }
 
-.proto-edge-label--selected {
+.relationship-label--selected {
   fill: var(--accent);
   font-weight: 650;
 }
 
-.proto-edge-hit {
+.relationship-hit {
   stroke: transparent;
   stroke-width: 12;
   fill: none;
@@ -115,7 +107,7 @@ button {
   cursor: pointer;
 }
 
-.proto-node--connect-from {
+.diagram-element--connect-from {
   outline: 2px dashed var(--accent);
   outline-offset: 2px;
 }
@@ -133,7 +125,7 @@ button {
   color: var(--danger-ish);
 }
 
-.proto-node {
+.diagram-element {
   position: absolute;
   touch-action: none;
   user-select: none;
@@ -148,27 +140,27 @@ button {
   box-shadow: 0 2px 0 rgba(26, 35, 50, 0.08);
 }
 
-.proto-node__type {
+.diagram-element__type {
   font-size: 0.65rem;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   opacity: 0.85;
 }
 
-.proto-node__name {
+.diagram-element__name {
   font-weight: 650;
   font-size: 0.9rem;
   line-height: 1.2;
 }
 
-.proto-node__desc {
+.diagram-element__desc {
   font-size: 0.72rem;
   line-height: 1.3;
   opacity: 0.9;
 }
 
-.proto-node--person {
-  /* Label box under the glyph — matches c4model.com person cards */
+.diagram-element--person {
+  /* Label box under the glyph - matches c4model.com person cards */
   background: #e8f7e9;
   border: 2px solid #3d8b40;
   color: #1e4d20;
@@ -179,7 +171,7 @@ button {
   margin-top: 44px;
 }
 
-.proto-person-glyph {
+.person-glyph {
   position: absolute;
   top: -50px;
   left: 50%;
@@ -190,41 +182,41 @@ button {
   fill: none;
 }
 
-.proto-node--person .proto-node__type {
+.diagram-element--person .diagram-element__type {
   opacity: 0.75;
 }
 
-.proto-node--person .proto-node__desc {
+.diagram-element--person .diagram-element__desc {
   opacity: 0.85;
 }
 
-.proto-node--software-system {
+.diagram-element--software-system {
   background: #e4f4f2;
   border-color: var(--system);
   color: var(--system);
 }
 
-.proto-node--container {
+.diagram-element--container {
   background: #e8f1fb;
   border-color: #2f6fad;
   color: #1a4470;
 }
 
-.proto-node__inner {
+.diagram-element__inner {
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
   min-width: 0;
 }
 
-.proto-node__tech {
+.diagram-element__tech {
   font-family: var(--mono);
   font-size: 0.68rem;
   opacity: 0.85;
 }
 
-/* Datastore — C4 cylinder */
-.proto-node--datastore {
+/* Datastore - C4 cylinder */
+.diagram-element--datastore {
   width: 168px;
   padding: 0;
   border: 0;
@@ -237,8 +229,8 @@ button {
   gap: 0;
 }
 
-.proto-cyl-cap,
-.proto-cyl-base {
+.datastore-cap,
+.datastore-base {
   display: block;
   height: 22px;
   border: 2px solid #2f6fad;
@@ -246,21 +238,21 @@ button {
   flex-shrink: 0;
 }
 
-.proto-cyl-cap {
+.datastore-cap {
   border-radius: 50%;
   border-bottom-color: rgba(47, 111, 173, 0.35);
   z-index: 2;
   margin-bottom: -12px;
 }
 
-.proto-cyl-base {
+.datastore-base {
   border-radius: 50%;
   margin-top: -12px;
   z-index: 2;
   background: #bdd4f0;
 }
 
-.proto-node--datastore .proto-node__inner {
+.diagram-element--datastore .diagram-element__inner {
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
@@ -272,8 +264,8 @@ button {
   z-index: 1;
 }
 
-/* Queue — horizontal pipe with ribs (message broker) */
-.proto-node--queue {
+/* Queue - horizontal pipe with ribs (message broker) */
+.diagram-element--queue {
   width: 200px;
   min-height: 88px;
   border-radius: 999px;
@@ -291,25 +283,25 @@ button {
   box-shadow: inset 0 0 0 1px rgba(107, 79, 154, 0.25);
 }
 
-.proto-node--queue .proto-node__inner {
+.diagram-element--queue .diagram-element__inner {
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
   align-items: center;
 }
 
-.proto-node--external {
+.diagram-element--external {
   background: #f0f0f0;
   border-color: var(--system-ext);
   color: var(--system-ext);
   border-style: dashed;
 }
 
-.proto-node--selected {
+.diagram-element--selected {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
-/* —— Variant C: Navigator —— */
+/* - Variant C: Navigator - */
 
 .vc {
   display: grid;
@@ -430,12 +422,6 @@ button {
   color: var(--accent);
 }
 
-.vc__sel-name {
-  margin: 0.2rem 0.85rem 0;
-  font-weight: 650;
-}
-
-.vc__sel-desc,
 .vc__hint {
   margin: 0.35rem 0.85rem 0;
   font-size: 0.82rem;
@@ -513,7 +499,7 @@ button {
   width: auto;
 }
 
-.proto-node--component {
+.diagram-element--component {
   background: #f7ecd4;
   border-color: #8a6d3b;
   color: #57431c;

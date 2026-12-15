@@ -1,6 +1,6 @@
 import { diagramId, type Element, type Model, type Pos, type Relationship, type Scope } from './types.ts'
 
-const CAP = 100
+const HISTORY_LIMIT = 100
 
 export type HistoryState = {
   model: Model
@@ -24,7 +24,7 @@ export function commitHistory(state: HistoryState, next: Model, tx: string | nul
   if (tx !== null && tx === state.tx) return { ...state, model: next, future: [] }
   return {
     model: next,
-    past: [...state.past, state.model].slice(-CAP),
+    past: [...state.past, state.model].slice(-HISTORY_LIMIT),
     future: [],
     tx,
   }
@@ -49,7 +49,7 @@ export function redoHistory(state: HistoryState): HistoryState {
   if (!next) return state
   return {
     model: next,
-    past: [...state.past, state.model].slice(-CAP),
+    past: [...state.past, state.model].slice(-HISTORY_LIMIT),
     future,
     tx: null,
   }
@@ -126,10 +126,10 @@ export function deleteElementCascade(model: Model, id: string): Model {
   const dropDiagrams = new Set<string>()
   for (const el of model.elements.filter((e) => removedSet.has(e.id))) {
     if (el.type === 'Software System') {
-      dropDiagrams.add(`context:${el.id}`)
-      dropDiagrams.add(`container:${el.id}`)
+      dropDiagrams.add(diagramId({ level: 'context', systemId: el.id }))
+      dropDiagrams.add(diagramId({ level: 'container', systemId: el.id }))
     } else if (el.type === 'Container') {
-      dropDiagrams.add(`component:${el.id}`)
+      dropDiagrams.add(diagramId({ level: 'component', containerId: el.id }))
     }
   }
   const layout: Model['layout'] = {}
@@ -146,16 +146,23 @@ export function deleteElementCascade(model: Model, id: string): Model {
   }
 }
 
-// Nav stack truncated just before the first scope referencing a removed id
-// (nearest surviving ancestor; Landscape always survives).
+// Nav stack truncated just before the first scope failing `isValid`
+// (nearest surviving ancestor; Landscape is the final fallback).
+export function truncateNavForInvalid(nav: Scope[], isValid: (s: Scope) => boolean): Scope[] {
+  const i = nav.findIndex((s) => !isValid(s))
+  if (i === -1) return nav
+  const out = nav.slice(0, i)
+  return out.length ? out : [{ level: 'landscape' }]
+}
+
+// Nav stack truncated just before the first scope referencing a removed id.
 export function truncateNavForDeletion(nav: Scope[], removed: ReadonlySet<string>): Scope[] {
   const refId = (s: Scope): string | null =>
     s.level === 'landscape' ? null : s.level === 'component' ? s.containerId : s.systemId
-  const i = nav.findIndex((s) => {
+  return truncateNavForInvalid(nav, (s) => {
     const id = refId(s)
-    return id !== null && removed.has(id)
+    return id === null || !removed.has(id)
   })
-  return i === -1 ? nav : nav.slice(0, i)
 }
 
 // Adds `el` with a grid position in `scope`'s diagram (its primary diagram).
