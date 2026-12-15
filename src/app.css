@@ -85,13 +85,13 @@ button {
 
 .proto-edge-label {
   fill: var(--ink-muted);
-  font-size: 10px;
+  font-size: 11px;
   font-family: var(--font);
   text-anchor: middle;
-  /* Halo so the label stays readable over the grid/edges (ticket 06 polish, pulled forward). */
+  /* Halo so the label stays readable over the grid/edges. */
   paint-order: stroke;
   stroke: #f3efe6;
-  stroke-width: 3px;
+  stroke-width: 4px;
   stroke-linejoin: round;
   pointer-events: auto;
   cursor: pointer;
@@ -181,7 +181,7 @@ button {
 
 .proto-person-glyph {
   position: absolute;
-  top: -48px;
+  top: -50px;
   left: 50%;
   transform: translateX(-50%);
   stroke: #3d8b40;
@@ -514,9 +514,9 @@ button {
 }
 
 .proto-node--component {
-  background: #eef3ec;
-  border-color: #5b7a5e;
-  color: #2c4630;
+  background: #f7ecd4;
+  border-color: #8a6d3b;
+  color: #57431c;
 }
 
 .vc__empty {
