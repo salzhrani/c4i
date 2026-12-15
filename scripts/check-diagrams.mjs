@@ -58,12 +58,13 @@ assert.equal(land.elements.find((e) => e.element.id === 's1').x, 999)
 // Context(s1): s1 + neighbours via rels incident to s1/descendants, far ends lifted to system level.
 const ctx = deriveDiagram(m, { level: 'context', systemId: 's1' })
 assert.equal(ctx.id, 'context:s1')
-assert.deepEqual(ctx.elements.map((e) => e.element.id), ['s1', 'p1', 's2', 's3']) // p2/c1/c2 excluded
+// All Persons show in Context even when unrelated (p2 'Stranger'); c1/c2 (descendants) excluded.
+assert.deepEqual(ctx.elements.map((e) => e.element.id), ['s1', 'p1', 's2', 's3', 'p2'])
 assert.equal(ctx.elements[0].primary, true)
 
 // Lifted/projected rels: deduped by lifted pair, first description kept, sources tracked.
 const byPair = Object.fromEntries(ctx.relationships.map((r) => [`${r.from}->${r.to}`, r]))
-assert.deepEqual(Object.keys(byPair).sort(), ['p1->s1', 'p1->s3', 's1->s2', 's2->s1', 's3->s1'])
+assert.deepEqual(Object.keys(byPair).sort(), ['p1->s1', 'p1->s3', 'p2->s3', 's1->s2', 's2->s1', 's3->s1']) // p2->s3 now projects since p2 is shown
 assert.deepEqual(byPair['s1->s2'].sourceIds, ['r2', 'r6', 'r11', 'r13'])
 assert.equal(byPair['s1->s2'].description, 'Calls')
 assert.equal(byPair['s1->s2'].projected, true)

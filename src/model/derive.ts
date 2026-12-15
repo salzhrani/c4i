@@ -176,9 +176,14 @@ export function deriveDiagram(model: Model, scope: Scope): View {
     for (const e of model.elements) if (ancestors(model, e).includes(primary.id)) insideIds.add(e.id)
 
     // Neighbours: far ends of rels incident to the system or a descendant, lifted.
+    // Persons are always shown in Context (related or not) - they are the actors
+    // around the system, and hiding an as-yet-unrelated Person loses work in progress.
     const lift = (el: Element) => liftToSystem(model, el)
     const neighborIds = neighborIdsOf(model, insideIds, lift, new Set([primary.id]))
-    const members = [primary, ...model.elements.filter((e) => neighborIds.has(e.id))]
+    const members = [
+      primary,
+      ...model.elements.filter((e) => e.id !== primary.id && (neighborIds.has(e.id) || e.type === 'Person')),
+    ]
     const relationships = projectRelationships(model, new Set(members.map((e) => e.id)), lift)
     return {
       scope, id, title, relationships,
