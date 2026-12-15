@@ -141,17 +141,19 @@ assert.equal(cont.elements.some((e) => e.element.id === 's1' || e.element.id ===
 const comp = deriveDiagram(m, { level: 'component', containerId: 'c1' })
 assert.equal(comp.id, 'component:c1')
 assert.equal(comp.title, 'Component Diagram: Web')
-assert.deepEqual(comp.elements.map((e) => e.element.id).sort(), ['cDb', 'comp1', 'comp2', 'p1', 's2', 's3'])
+// c2 joins via a rel incident to the container itself (c1 -> compOther lifts to c2).
+assert.deepEqual(comp.elements.map((e) => e.element.id).sort(), ['c2', 'cDb', 'comp1', 'comp2', 'p1', 's2', 's3'])
 assert.deepEqual(comp.elements.filter((e) => e.primary).map((e) => e.element.id), ['comp1', 'comp2'])
 const compByPair = Object.fromEntries(comp.relationships.map((r) => [`${r.from}->${r.to}`, r]))
-assert.deepEqual(Object.keys(compByPair).sort(), ['comp1->cDb', 'comp1->comp2', 'comp2->s2', 'p1->comp1', 'p1->s3', 's3->comp1'])
+assert.deepEqual(Object.keys(compByPair).sort(), ['cDb->c2', 'comp1->cDb', 'comp1->comp2', 'comp2->s2', 'p1->comp1', 'p1->s3', 's3->comp1'])
 assert.equal(compByPair['p1->comp1'].projected, false) // p1->comp1 is exact at this level
 assert.equal(compByPair['comp1->comp2'].projected, false)
 
 // Cross-boundary component neighbour lifts to its container.
 const compDbView = deriveDiagram(m, { level: 'component', containerId: 'cDb' })
-assert.deepEqual(compDbView.elements.map((e) => e.element.id), ['compDb', 'c2'])
-assert.deepEqual(compDbView.relationships.map((r) => [`${r.from}->${r.to}`, r.sourceIds, r.projected]), [['compDb->c2', ['r11'], true]])
+// c1 joins via rels incident to cDb (comp1->cDb lifts comp1 to its container c1).
+assert.deepEqual(compDbView.elements.map((e) => e.element.id), ['compDb', 'c1', 'c2'])
+assert.deepEqual(compDbView.relationships.map((r) => [`${r.from}->${r.to}`, r.sourceIds, r.projected]), [['c1->c2', ['r6'], false], ['compDb->c2', ['r11'], true]])
 
 // Guards: external system has no Container diagram; non-container/missing has no Component diagram.
 assert.deepEqual(deriveDiagram(m, { level: 'container', systemId: 's2' }).elements, [])

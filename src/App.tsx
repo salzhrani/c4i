@@ -22,7 +22,7 @@ import { exampleModel } from './model/example'
 import { canDrill, canOpenComponentDiagram, componentStack, containerStack, contextStack, deriveDiagram } from './model/derive'
 import { downloadMermaid } from './model/mermaid'
 import { downloadModel, loadDraft, parseModel, saveDraft, slugify } from './model/persist'
-import { newId, type ContainerShape, type Element, type ElementType, type Model, type Pos, type Scope } from './model/types'
+import { externalColorFor, newId, type ContainerShape, type Element, type ElementType, type Model, type Pos, type Scope } from './model/types'
 
 const LANDSCAPE: Scope = { level: 'landscape' }
 
@@ -751,7 +751,13 @@ export function App() {
                       selectedId === el.id ? 'diagram-element--selected' : '',
                       connectFromId === el.id ? 'diagram-element--connect-from' : '',
                     ].filter(Boolean).join(' ')}
-                    style={{ left: p.x, top: p.y }}
+                    style={
+                      {
+                        left: p.x,
+                        top: p.y,
+                        ...(isExternal ? { '--ext-color': externalColorFor(el.id) } : {}),
+                      } as React.CSSProperties
+                    }
                     onPointerDown={(e) => {
                       e.stopPropagation()
                       onElementPointerDown(e, el, p)

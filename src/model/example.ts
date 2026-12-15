@@ -63,7 +63,9 @@ export function exampleModel(): Model {
         api: { x: 280, y: 200 },
         db: { x: 280, y: 400 },
         mq: { x: 540, y: 200 },
-        s3: { x: 540, y: 400 },
+        // External neighbours sit outside the system boundary (just right of it).
+        s3: { x: 780, y: 400 },
+        s2: { x: 780, y: 200 },
       },
       'component:web': {
         frontEnd: { x: 80, y: 80 },

@@ -52,6 +52,17 @@ export const diagramId = (s: Scope): string =>
         ? `container:${s.systemId}`
         : `component:${s.containerId}`
 
+// Distinct hue per External system (stable hash of id, no stored state), so
+// several external systems are tellable apart at a glance. Shared by the
+// canvas and the Mermaid export.
+export const EXTERNAL_COLORS = ['#b3261e', '#e65100', '#ad1457', '#283593', '#5d4037', '#455a64'] as const
+
+export const externalColorFor = (id: string): string => {
+  let h = 0
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+  return EXTERNAL_COLORS[h % EXTERNAL_COLORS.length]
+}
+
 let counter = 0
 export const newId = (): string =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto

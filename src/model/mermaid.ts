@@ -1,6 +1,6 @@
 import { deriveDiagram } from './derive.ts'
 import { slugify } from './persist.ts'
-import type { Element, Model, Scope } from './types.ts'
+import { externalColorFor, type Element, type Model, type Scope } from './types.ts'
 
 // Mermaid C4 export for the current diagram (https://mermaid.ai/open-source/syntax/c4.html).
 // Landscape/Context -> C4Context, Container -> C4Container, Component -> C4Component.
@@ -59,6 +59,12 @@ export function diagramToMermaid(model: Model, scope: Scope): string {
   }
   for (const r of view.relationships) {
     lines.push(`    Rel(${at(r.from)}, ${at(r.to)}, ${q(r.description)})`)
+  }
+  // Each external system gets its own hue (same palette as the canvas).
+  for (const v of view.elements) {
+    if (!v.element.external) continue
+    const c = externalColorFor(v.element.id)
+    lines.push(`    UpdateElementStyle(${at(v.element.id)}, $borderColor="${c}", $fontColor="${c}")`)
   }
   return lines.join('\n') + '\n'
 }

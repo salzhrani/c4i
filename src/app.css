@@ -347,8 +347,9 @@ button {
 
 .diagram-element--external {
   background: #f0f0f0;
-  border-color: var(--system-ext);
-  color: var(--system-ext);
+  /* Per-system hue set inline as --ext-color; fallback is the shared external grey. */
+  border-color: var(--ext-color, var(--system-ext));
+  color: var(--ext-color, var(--system-ext));
   border-style: dashed;
 }
 

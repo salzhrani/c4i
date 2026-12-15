@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { exampleModel } from '../src/model/example.ts'
 import { diagramToMermaid } from '../src/model/mermaid.ts'
+import { externalColorFor } from '../src/model/types.ts'
 
 const model = exampleModel()
 
@@ -12,6 +13,13 @@ assert.ok(out.includes('title Landscape'), out)
 assert.ok(out.includes('Person(e1, "Personal Banking Customer", "A customer of the bank.")'), out)
 assert.ok(out.includes('System_Ext(e3, "Email System", "Internal Microsoft Exchange.")'), out)
 assert.ok(out.includes('Rel(e1, e2, "Views accounts and makes payments using")'), out)
+// Each external system has a distinct hue (canvas palette, mirrored in Mermaid styles).
+assert.notEqual(externalColorFor('s2'), externalColorFor('s3'))
+assert.equal(externalColorFor('s2'), externalColorFor('s2'), 'external colour is stable per id')
+for (const [alias, id] of [['e3', 's2'], ['e4', 's3']]) {
+  const c = externalColorFor(id)
+  assert.ok(out.includes(`UpdateElementStyle(${alias}, $borderColor="${c}", $fontColor="${c}")`), out)
+}
 assert.ok(!out.includes('Container_Boundary'), out)
 
 // Context -> C4Context with the system as primary, no boundary.
@@ -30,6 +38,9 @@ assert.ok(out.includes('ContainerQueue(e4, "Message Queue", "RabbitMQ", "Async j
 assert.ok(out.indexOf('Container_Boundary') < out.indexOf('Container(e1,'), out)
 assert.ok(out.indexOf('Container(e1,') < out.indexOf('\n    }'), out)
 assert.ok(out.includes('Rel(e1, e2, "Makes API calls to")'), out)
+// Email System is a neighbour via its system-level rel to the boundary system.
+assert.ok(out.includes('System_Ext(e6, "Email System", "Internal Microsoft Exchange.")'), out)
+assert.ok(out.indexOf('System_Ext(e6,') < out.indexOf('Container_Boundary'), out)
 
 // Component -> C4Component, boundary is the container, technology slot kept only when needed.
 out = diagramToMermaid(model, { level: 'component', containerId: 'api' })

@@ -194,6 +194,9 @@ export function deriveDiagram(model: Model, scope: Scope): View {
     const primary = model.elements.filter((e) => e.type === 'Container' && e.parentId === system!.id)
     const primaryIds = new Set(primary.map((e) => e.id))
     const insideIds = new Set(primaryIds)
+    // Neighbours are also discovered from rels incident to the system itself, so
+    // external systems related only at system level still show as context here.
+    insideIds.add(system!.id)
     for (const e of model.elements) if (e.parentId && primaryIds.has(e.parentId)) insideIds.add(e.id)
 
     const lift = (el: Element) => liftToContainer(model, el)
@@ -215,7 +218,8 @@ export function deriveDiagram(model: Model, scope: Scope): View {
   const primaryIds = new Set(primary.map((e) => e.id))
   const lift = (el: Element): Element | null =>
     el.type === 'Component' && el.parentId !== container!.id ? liftToContainer(model, el) : el
-  const neighborIds = neighborIdsOf(model, primaryIds, lift, primaryIds)
+  // Neighbours also discovered from rels incident to the container itself.
+  const neighborIds = neighborIdsOf(model, new Set([...primaryIds, container!.id]), lift, primaryIds)
   const members = [...primary, ...model.elements.filter((e) => neighborIds.has(e.id))]
   const relationships = projectRelationships(model, new Set(members.map((e) => e.id)), lift)
   return {
