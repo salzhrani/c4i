@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { emptyModel } from '../src/model/types.ts'
 import { deriveDiagram, canDrill, canOpenComponentDiagram, componentStack, containerStack, hasDescendants } from '../src/model/derive.ts'
-import { addScopedElement, commitHistory, initHistory, moveElement, undoHistory, updateElement, updateRelationship } from '../src/model/history.ts'
+import { addScopedElement, commitHistory, initHistory, moveElement, removeLayoutPosition, undoHistory, updateElement, updateRelationship } from '../src/model/history.ts'
 import { parseModel, serializeModel } from '../src/model/persist.ts'
 
 const el = (id, type, name, extra = {}) => ({ id, type, name, description: '', parentId: null, ...extra })
@@ -155,6 +155,21 @@ const compDbView = deriveDiagram(m, { level: 'component', containerId: 'cDb' })
 // c1 joins via rels incident to cDb (comp1->cDb lifts comp1 to its container c1).
 assert.deepEqual(compDbView.elements.map((e) => e.element.id), ['compDb', 'c1', 'c2'])
 assert.deepEqual(compDbView.relationships.map((r) => [`${r.from}->${r.to}`, r.sourceIds, r.projected]), [['c1->c2', ['r6'], false], ['compDb->c2', ['r11'], true]])
+
+// Pinned inclusion: a layout position on container:s1 / component:c1 shows an otherwise
+// unrelated Person (p2) on that diagram, flagged pinned; removing the position unpins it.
+const pinnedM = moveElement(m, 'container:s1', 'p2', { x: 900, y: 40 })
+const pinnedCont = deriveDiagram(pinnedM, { level: 'container', systemId: 's1' })
+const pinnedP2 = pinnedCont.elements.find((e) => e.element.id === 'p2')
+assert.ok(pinnedP2 && pinnedP2.pinned && !pinnedP2.primary, 'p2 pinned on container diagram')
+assert.equal(pinnedP2.x, 900)
+const unpinned = deriveDiagram(removeLayoutPosition(pinnedM, 'container:s1', 'p2'), { level: 'container', systemId: 's1' })
+assert.equal(unpinned.elements.some((e) => e.element.id === 'p2'), false)
+const pinnedComp = deriveDiagram(moveElement(m, 'component:c1', 'p2', { x: 900, y: 40 }), { level: 'component', containerId: 'c1' })
+assert.equal(pinnedComp.elements.find((e) => e.element.id === 'p2')?.pinned, true)
+// Derived members are never flagged pinned, and the boundary owner cannot be pinned in.
+assert.ok(pinnedCont.elements.filter((e) => e.primary).every((e) => !e.pinned))
+assert.equal(pinnedCont.elements.some((e) => e.element.id === 's1'), false)
 
 // Guards: external system has no Container diagram; non-container/missing has no Component diagram.
 assert.deepEqual(deriveDiagram(m, { level: 'container', systemId: 's2' }).elements, [])

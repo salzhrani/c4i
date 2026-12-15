@@ -515,7 +515,25 @@ button {
 
 .vc__preview-actions {
   display: flex;
+  align-items: center;
   gap: 0.4rem;
+}
+
+.vc__include {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.8rem;
+}
+
+.vc__include select {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 6px;
+  padding: 0.25rem 0.55rem;
+  font: inherit;
+  font-size: 0.8rem;
+  max-width: 240px;
 }
 
 .vc__field {

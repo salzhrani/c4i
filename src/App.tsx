@@ -10,6 +10,7 @@ import {
   initHistory,
   moveElement,
   redoHistory,
+  removeLayoutPosition,
   subtreeIds,
   truncateNavForDeletion,
   truncateNavForInvalid,
@@ -190,6 +191,50 @@ export function App() {
     }
     return []
   })()
+
+  // Candidates for pinning onto Container/Component diagrams: Persons and Software
+  // Systems not already shown (the boundary owners excluded - they are the boundary).
+  const includeCandidates = (() => {
+    if (scope.level !== 'container' && scope.level !== 'component') return []
+    const shown = new Set(view.elements.map((v) => v.element.id))
+    const ownerIds = new Set<string>()
+    if (scope.level === 'container') ownerIds.add(scope.systemId)
+    else {
+      ownerIds.add(scope.containerId)
+      const parentId = model.elements.find((e) => e.id === scope.containerId)?.parentId
+      if (parentId) ownerIds.add(parentId)
+    }
+    return model.elements.filter(
+      (e) => (e.type === 'Person' || e.type === 'Software System') && !shown.has(e.id) && !ownerIds.has(e.id),
+    )
+  })()
+
+  const pinElement = (elId: string) => {
+    // First free grid cell (keeps the pinned element on-screen), else right of everything.
+    let spot = { x: 40, y: 40 }
+    const cols = surfaceRef.current ? Math.max(1, Math.floor((surfaceRef.current.clientWidth - 230) / 220) + 1) : 8
+    outer: for (let row = 0; row < 10; row++) {
+      for (let col = 0; col < cols; col++) {
+        const cand = { x: 40 + col * 220, y: 40 + row * 160 }
+        const clash = view.elements.some(
+          (v) =>
+            cand.x < v.x + widthOf(v.element) + 12 &&
+            cand.x + 190 > v.x - 12 &&
+            cand.y < v.y + heightOf(v.element, model) + 12 &&
+            cand.y + 130 > v.y - 12,
+        )
+        if (!clash) {
+          spot = cand
+          break outer
+        }
+      }
+    }
+    if (view.elements.length && spot.x === 40 && spot.y === 40 && view.elements.some((v) => v.x === 40 && v.y === 40)) {
+      spot = { x: Math.max(...view.elements.map((v) => v.x + widthOf(v.element))) + 40, y: Math.min(...view.elements.map((v) => v.y)) }
+    }
+    commit(moveElement(model, view.id, elId, spot))
+    setSelectedId(elId)
+  }
 
   // Relationship geometry, shared by the line layer (below elements) and the
   // label layer (above elements, so long labels on short edges stay readable).
@@ -661,6 +706,17 @@ export function App() {
                     {selected.external ? <p className="vc__hint">External systems cannot be opened.</p> : null}
                   </>
                 ) : null}
+                {selectedViewEl?.pinned ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      commit(removeLayoutPosition(model, view.id, selected.id))
+                      setSelectedId(null)
+                    }}
+                  >
+                    Remove from diagram
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="vc__delete-btn"
@@ -699,6 +755,27 @@ export function App() {
               <button type="button" disabled={!isLandscape} title={isLandscape ? undefined : 'Persons and Software Systems are added on the Landscape'} onClick={() => addElement('Software System')}>Add Software System</button>
               <button type="button" disabled={!addContainerTarget || !canDrill(model.elements.find((e) => e.id === addContainerTarget))} title={addContainerTarget ? undefined : 'Open a Context or Container diagram to add a Container'} onClick={addContainer}>Add Container</button>
               <button type="button" disabled={!addComponentTarget} title={addComponentTarget ? undefined : 'Open a Component diagram, or select a Container on its Container diagram, to add a Component'} onClick={addComponent}>Add Component</button>
+              {includeCandidates.length > 0 ? (
+                <label className="vc__include">
+                  Include:
+                  <select
+                    aria-label="Include an existing Person or Software System on this diagram"
+                    defaultValue=""
+                    onChange={(e) => {
+                      if (e.target.value) pinElement(e.target.value)
+                      e.target.value = ''
+                    }}
+                  >
+                    <option value="">Select element…</option>
+                    {includeCandidates.map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {e.type} · {e.name}
+                        {e.external ? ' (External)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
               <button type="button" aria-pressed={connecting} onClick={toggleConnecting}>
                 {connecting ? 'Cancel connect' : 'Connect'}
               </button>

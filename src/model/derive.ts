@@ -1,6 +1,6 @@
 import { diagramId, type Element, type Model, type Scope } from './types.ts'
 
-export type ViewElement = { element: Element; x: number; y: number; primary: boolean }
+export type ViewElement = { element: Element; x: number; y: number; primary: boolean; pinned: boolean }
 
 // A relationship as shown on a diagram. `sourceIds` are the stored flat
 // relationships it came from: 1 for an exact (or single-source lifted)
@@ -139,7 +139,13 @@ function neighborIdsOf(model: Model, insideIds: Set<string>, lift: (el: Element)
 
 // Deterministic fallback positions for members with no stored layout in this
 // diagram, offset by the count of already-positioned members.
-function withPositions(model: Model, id: string, members: Element[], primaryIds: Set<string>): ViewElement[] {
+function withPositions(
+  model: Model,
+  id: string,
+  members: Element[],
+  primaryIds: Set<string>,
+  pinnedIds: Set<string> = new Set(),
+): ViewElement[] {
   const layout = model.layout[id] ?? {}
   const positioned = members.filter((e) => layout[e.id]).length
   let lacking = 0
@@ -147,8 +153,16 @@ function withPositions(model: Model, id: string, members: Element[], primaryIds:
     const p = layout[element.id]
     const pos = p ?? { x: 40 + ((positioned + lacking) % 3) * 260, y: 40 + Math.floor((positioned + lacking) / 3) * 180 }
     if (!p) lacking++
-    return { element, x: pos.x, y: pos.y, primary: primaryIds.has(element.id) }
+    return { element, x: pos.x, y: pos.y, primary: primaryIds.has(element.id), pinned: pinnedIds.has(element.id) }
   })
+}
+
+// Elements pinned onto a diagram by a stored layout position (see the Include
+// control): shown even when no relationship makes them a derived member yet.
+// `eligible` restricts to the types/owners sensible at that level.
+function pinnedMembers(model: Model, id: string, memberIds: Set<string>, eligible: (el: Element) => boolean): Element[] {
+  const layout = model.layout[id] ?? {}
+  return model.elements.filter((e) => layout[e.id] && !memberIds.has(e.id) && eligible(e))
 }
 
 export function deriveDiagram(model: Model, scope: Scope): View {
@@ -206,11 +220,16 @@ export function deriveDiagram(model: Model, scope: Scope): View {
 
     const lift = (el: Element) => liftToContainer(model, el)
     const neighborIds = neighborIdsOf(model, insideIds, lift, primaryIds)
-    const members = [...primary, ...model.elements.filter((e) => neighborIds.has(e.id))]
+    const derived = [...primary, ...model.elements.filter((e) => neighborIds.has(e.id))]
+    // Pinned: Persons/Systems/Containers with a layout position here but no derived
+    // membership yet (e.g. an external system to be linked from this diagram).
+    const pinned = pinnedMembers(model, id, new Set(derived.map((e) => e.id)), (e) =>
+      !insideIds.has(e.id) && (e.type === 'Person' || e.type === 'Software System' || e.type === 'Container'))
+    const members = [...derived, ...pinned]
     const relationships = projectRelationships(model, new Set(members.map((e) => e.id)), lift)
     return {
       scope, id, title, relationships,
-      elements: withPositions(model, id, members, primaryIds),
+      elements: withPositions(model, id, members, primaryIds, new Set(pinned.map((e) => e.id))),
     }
   }
 
@@ -225,10 +244,16 @@ export function deriveDiagram(model: Model, scope: Scope): View {
     el.type === 'Component' && el.parentId !== container!.id ? liftToContainer(model, el) : el
   // Neighbours also discovered from rels incident to the container itself.
   const neighborIds = neighborIdsOf(model, new Set([...primaryIds, container!.id]), lift, primaryIds)
-  const members = [...primary, ...model.elements.filter((e) => neighborIds.has(e.id))]
+  const derived = [...primary, ...model.elements.filter((e) => neighborIds.has(e.id))]
+  // Pinned (as on the Container diagram): Persons/Systems/Containers placed here
+  // before any relationship links them. The boundary system/container are excluded.
+  const pinned = pinnedMembers(model, id, new Set(derived.map((e) => e.id)), (e) =>
+    e.id !== container!.id && e.id !== container!.parentId &&
+    (e.type === 'Person' || e.type === 'Software System' || e.type === 'Container'))
+  const members = [...derived, ...pinned]
   const relationships = projectRelationships(model, new Set(members.map((e) => e.id)), lift)
   return {
     scope, id, title, relationships,
-    elements: withPositions(model, id, members, primaryIds),
+    elements: withPositions(model, id, members, primaryIds, new Set(pinned.map((e) => e.id))),
   }
 }

@@ -82,6 +82,17 @@ export function moveElement(model: Model, diagram: string, id: string, pos: Pos)
   }
 }
 
+// Removes an element's position on one diagram (unpins it there); element itself untouched.
+export function removeLayoutPosition(model: Model, diagram: string, id: string): Model {
+  if (!model.layout[diagram]?.[id]) return model
+  const rest = { ...model.layout[diagram] }
+  delete rest[id]
+  const layout = { ...model.layout }
+  if (Object.keys(rest).length > 0) layout[diagram] = rest
+  else delete layout[diagram]
+  return { ...model, layout }
+}
+
 // Rejects (returns `model` unchanged) self-loops, duplicate directed
 // (from,to) pairs, and endpoints that are not elements. Reverse direction is distinct.
 export function addRelationship(model: Model, rel: Relationship): Model {
