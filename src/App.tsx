@@ -20,6 +20,7 @@ import {
 } from './model/history'
 import { exampleModel } from './model/example'
 import { canDrill, canOpenComponentDiagram, componentStack, containerStack, contextStack, deriveDiagram } from './model/derive'
+import { downloadMermaid } from './model/mermaid'
 import { downloadModel, loadDraft, parseModel, saveDraft, slugify } from './model/persist'
 import { newId, type ContainerShape, type Element, type ElementType, type Model, type Pos, type Scope } from './model/types'
 
@@ -472,6 +473,13 @@ export function App() {
           />
           <button type="button" onClick={() => fileRef.current?.click()}>Import</button>
           <button type="button" onClick={loadExample}>Load example</button>
+          <button
+            type="button"
+            title="Download the current diagram as Mermaid C4 (.mmd)"
+            onClick={() => downloadMermaid(model, scope)}
+          >
+            Export Mermaid
+          </button>
           <button type="button" className="vc__primary" onClick={() => downloadModel(model)}>
             Download
           </button>
