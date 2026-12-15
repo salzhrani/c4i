@@ -294,8 +294,15 @@ export function App() {
   const toggleConnecting = () => {
     if (connecting) return stopConnecting()
     setConnecting(true)
-    setConnectFromId(null)
-    setConnectHint('Connect: click the source element')
+    // QOL: an already-selected element becomes the source, so the next click is the target.
+    const picked = selectedId ? view.elements.find((v) => v.element.id === selectedId)?.element : undefined
+    if (picked) {
+      setConnectFromId(picked.id)
+      setConnectHint(`${picked.type} · ${picked.name} → click the target element`)
+    } else {
+      setConnectFromId(null)
+      setConnectHint('Connect: click the source element')
+    }
   }
 
   // Click-click creation: first click is `from`, second is `to`.
