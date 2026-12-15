@@ -161,13 +161,14 @@ const widthOf = (el: Element) =>
   el.type === 'Container' && el.shape === 'datastore' ? 168 : el.type === 'Container' && el.shape === 'queue' ? 200 : 180
 
 // Approximate rendered height, for trimming a relationship to the element boundary.
-// A box Container grows on the Container diagram by listing its Components inside.
-const heightOf = (el: Element, model?: Model) => {
+// A box Container grows on the Container diagram by listing its Components inside
+// (unless the pills are toggled off).
+const heightOf = (el: Element, model?: Model, showPills = true) => {
   if (el.type === 'Person') return 140
   if (el.type === 'Container' && el.shape === 'datastore') return 132
   if (el.type === 'Container' && el.shape === 'queue') return 116
   const n =
-    model && el.type === 'Container' && (el.shape ?? 'box') === 'box'
+    showPills && model && el.type === 'Container' && (el.shape ?? 'box') === 'box'
       ? model.elements.filter((e) => e.parentId === el.id && e.type === 'Component').length
       : 0
   return 96 + (n ? 10 + Math.ceil(n / 2) * 22 : 0)
@@ -226,10 +227,22 @@ export function App() {
   const [hist, setHist] = useState<HistoryState>(() => initHistory(loadDraft()))
   const model = hist.model
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [nav, setNav] = useState<Scope[]>([LANDSCAPE])
+  // Initial nav from the URL hash (deep link); invalid hashes truncate to Landscape.
+  const [nav, setNav] = useState<Scope[]>(() => stackFromHash(window.location.hash, hist.model))
   const [connecting, setConnecting] = useState(false)
   const [connectFromId, setConnectFromId] = useState<string | null>(null)
   const [connectHint, setConnectHint] = useState<string | null>(null)
+  // Component pills inside containers (Container diagram); persisted UI pref.
+  const [showPills, setShowPills] = useState<boolean>(() => {
+    try { return localStorage.getItem('c4i:show-pills') !== '0' } catch { return true }
+  })
+  const togglePills = () => {
+    setShowPills((v) => {
+      const next = !v
+      try { localStorage.setItem('c4i:show-pills', next ? '1' : '0') } catch { /* best-effort */ }
+      return next
+    })
+  }
   const [error, setError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const surfaceRef = useRef<HTMLDivElement>(null)
@@ -284,7 +297,7 @@ export function App() {
       const left = Math.min(...els.map((v) => v.x)) - pad
       const top = Math.min(...els.map((v) => v.y)) - pad
       const right = Math.max(...els.map((v) => v.x + widthOf(v.element))) + pad
-      const bottom = Math.max(...els.map((v) => v.y + heightOf(v.element, model))) + pad
+      const bottom = Math.max(...els.map((v) => v.y + heightOf(v.element, model, showPills))) + pad
       return { left, top, width: right - left, height: bottom - top, owner }
     }
     const prim = view.elements.filter((v) => v.primary)
@@ -333,7 +346,7 @@ export function App() {
           (v) =>
             cand.x < v.x + widthOf(v.element) + 12 &&
             cand.x + 190 > v.x - 12 &&
-            cand.y < v.y + heightOf(v.element, model) + 12 &&
+            cand.y < v.y + heightOf(v.element, model, showPills) + 12 &&
             cand.y + 130 > v.y - 12,
         )
         if (!clash) {
@@ -386,7 +399,7 @@ export function App() {
           extColor: isExternal ? externalColorFor(el.id) : undefined,
           connectFrom: false,
           chips:
-            scope.level === 'container' && el.type === 'Container' && shape === 'box'
+            showPills && scope.level === 'container' && el.type === 'Container' && shape === 'box'
               ? model.elements.filter((e) => e.parentId === el.id && e.type === 'Component').map((c) => c.name)
               : [],
         },
@@ -397,7 +410,7 @@ export function App() {
     // array on selection change makes React Flow re-adopt nodes and reset their
     // measured size for a frame - a fast second click (double-click) then lands
     // on the pane instead of the node. Selection is synced separately below.
-  }, [view, model, scope])
+  }, [view, model, scope, showPills])
 
   // Sync selection/connect-source flags onto the existing node objects.
   useEffect(() => {
@@ -429,7 +442,7 @@ export function App() {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
     for (const v of view.elements) {
       minX = Math.min(minX, v.x); minY = Math.min(minY, v.y)
-      maxX = Math.max(maxX, v.x + widthOf(v.element)); maxY = Math.max(maxY, v.y + heightOf(v.element, model))
+      maxX = Math.max(maxX, v.x + widthOf(v.element)); maxY = Math.max(maxY, v.y + heightOf(v.element, model, showPills))
     }
     for (const b of boundaries) {
       minX = Math.min(minX, b.left); minY = Math.min(minY, b.top)
@@ -464,7 +477,7 @@ export function App() {
         const pb = view.elements.find((v) => v.element.id === r.to)
         if (!pa || !pb) return []
         const dx = pb.x + widthOf(pb.element) / 2 - (pa.x + widthOf(pa.element) / 2)
-        const dy = pb.y + heightOf(pb.element, model) / 2 - (pa.y + heightOf(pa.element, model) / 2)
+        const dy = pb.y + heightOf(pb.element, model, showPills) / 2 - (pa.y + heightOf(pa.element, model, showPills) / 2)
         const horiz = Math.abs(dx) >= Math.abs(dy)
         const sourceHandle = horiz ? (dx >= 0 ? 'sr' : 'sl') : dy >= 0 ? 'sb' : 'st'
         const targetHandle = horiz ? (dx >= 0 ? 'tl' : 'tr') : dy >= 0 ? 'tt' : 'tb'
@@ -494,7 +507,7 @@ export function App() {
           } as Edge,
         ]
       }),
-    [view, model, selectedId],
+    [view, model, selectedId, showPills],
   )
   const isLandscape = scope.level === 'landscape'
   // A scope can become invalid (system toggled External / removed via undo or import):
@@ -581,16 +594,17 @@ export function App() {
   // Browser history: push the encoded scope on navigation; restore the stack
   // from the hash on deep-link load and on Back/Forward (popstate).
   const suppressHashPush = useRef(false)
+  const firstSync = useRef(true)
   useEffect(() => {
+    const isFirst = firstSync.current
+    firstSync.current = false
     const desired = scopeToHash(scope)
     if (window.location.hash === desired) {
       suppressHashPush.current = false
       return
     }
-    if (!window.location.hash) {
-      window.history.replaceState(null, '', desired)
-      suppressHashPush.current = false
-    } else if (suppressHashPush.current) {
+    if (!window.location.hash || isFirst || suppressHashPush.current) {
+      // Cold load (deep link correction) and popstate restores replace; real navigations push.
       suppressHashPush.current = false
       window.history.replaceState(null, '', desired)
     } else {
@@ -603,9 +617,6 @@ export function App() {
       stopConnecting()
       setNav(stackFromHash(window.location.hash, modelRef.current))
     }
-    // Deep link on mount only when the hash encodes a diagram; ''/'#/' is the
-    // default Landscape nav already, and the sync effect replaces '' with '#/'.
-    if (window.location.hash && window.location.hash !== '#/') applyHash()
     window.addEventListener('popstate', applyHash)
     return () => window.removeEventListener('popstate', applyHash)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1002,6 +1013,11 @@ export function App() {
                     ))}
                   </select>
                 </label>
+              ) : null}
+              {scope.level === 'container' ? (
+                <button type="button" aria-pressed={showPills} title="Show or hide the components listed inside containers" onClick={togglePills}>
+                  {showPills ? 'Hide components' : 'Show components'}
+                </button>
               ) : null}
               <button type="button" aria-pressed={connecting} onClick={toggleConnecting}>
                 {connecting ? 'Cancel connect' : 'Connect'}
