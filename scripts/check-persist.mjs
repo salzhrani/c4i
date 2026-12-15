@@ -38,6 +38,27 @@ assert.equal(
   parseModel(JSON.stringify({ ...model, relationships: [...model.relationships, { id: 'r2', from: 's1', to: 'p1', description: 'Reverse ok' }] })).ok,
   true,
 ) // reverse direction is distinct
+// Schema hardening: layout keys must be generated diagram ids for existing owners,
+// layout positions must reference existing elements, names/ids must be sane.
+const withLayout = (layout) => JSON.stringify({ ...model, layout })
+assert.equal(parseModel(withLayout({ garbage: { p1: { x: 1, y: 2 } } })).ok, false) // unknown diagram key
+assert.equal(parseModel(withLayout({ 'context:nope': { p1: { x: 1, y: 2 } } })).ok, false) // missing owner
+assert.equal(parseModel(withLayout({ 'component:p1': { p1: { x: 1, y: 2 } } })).ok, false) // owner not a Container
+assert.equal(parseModel(withLayout({ 'container:s1': { p1: { x: -10, y: -20 } } })).ok, true) // pinned pos, negatives ok
+assert.equal(parseModel(withLayout({ landscape: { ghost: { x: 1, y: 2 } } })).ok, false) // missing element
+assert.equal(parseModel(withLayout({ landscape: { p1: { x: '1', y: 2 } } })).ok, false) // non-numeric pos
+assert.equal(parseModel(JSON.stringify({ ...model, elements: [{ ...model.elements[0], name: '' }] })).ok, false) // empty name
+assert.equal(parseModel(withEl({ id: '__proto__', type: 'Person', name: 'X', description: '', parentId: null })).ok, false) // __proto__ id
+// Directed-pair key must not collide for ids containing '->'.
+const tricky = {
+  version: 1, name: 'Tricky', layout: {},
+  elements: ['x', 'x->y', 'y->z', 'z'].map((id) => ({ id, type: 'Software System', name: id, description: '', parentId: null })),
+  relationships: [
+    { id: 'r1', from: 'x', to: 'y->z', description: '' },
+    { id: 'r2', from: 'x->y', to: 'z', description: '' },
+  ],
+}
+assert.equal(parseModel(JSON.stringify(tricky)).ok, true)
 assert.equal(slugify('Internet Banking!'), 'internet-banking')
 assert.equal(slugify('!!!'), 'untitled-model')
 // Draft: refresh restores saved model; corrupted draft falls back to empty.

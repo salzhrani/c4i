@@ -34,11 +34,11 @@ export function parseModel(text: string): Result {
   const elements: Element[] = []
   for (const [i, e] of raw.elements.entries()) {
     if (!isRecord(e)) return fail(`Element ${i} must be an object.`)
-    if (typeof e.id !== 'string' || !e.id) return fail(`Element ${i} needs a non-empty id.`)
+    if (typeof e.id !== 'string' || !e.id || e.id === '__proto__') return fail(`Element ${i} needs a non-empty id.`)
     if (ids.has(e.id)) return fail(`Duplicate id "${e.id}".`)
     ids.add(e.id)
     if (typeof e.type !== 'string' || !ELEMENT_TYPES.has(e.type)) return fail(`Element "${e.id}" has an invalid type.`)
-    if (typeof e.name !== 'string') return fail(`Element "${e.id}" needs a name string.`)
+    if (typeof e.name !== 'string' || !e.name) return fail(`Element "${e.id}" needs a non-empty name.`)
     if (typeof e.description !== 'string') return fail(`Element "${e.id}" needs a description string.`)
     if (!(typeof e.parentId === 'string' || e.parentId === null)) return fail(`Element "${e.id}" needs a parentId string or null.`)
     if (e.technology !== undefined && typeof e.technology !== 'string') return fail(`Element "${e.id}" technology must be a string.`)
@@ -75,14 +75,14 @@ export function parseModel(text: string): Result {
   const directedPairs = new Set<string>()
   for (const [i, r] of raw.relationships.entries()) {
     if (!isRecord(r)) return fail(`Relationship ${i} must be an object.`)
-    if (typeof r.id !== 'string' || !r.id) return fail(`Relationship ${i} needs a non-empty id.`)
+    if (typeof r.id !== 'string' || !r.id || r.id === '__proto__') return fail(`Relationship ${i} needs a non-empty id.`)
     if (ids.has(r.id)) return fail(`Duplicate id "${r.id}".`)
     ids.add(r.id)
     if (typeof r.from !== 'string' || typeof r.to !== 'string') return fail(`Relationship "${r.id}" needs from/to ids.`)
     if (!byId.has(r.from) || !byId.has(r.to)) return fail(`Relationship "${r.id}" references a missing element.`)
     if (r.from === r.to) return fail(`Relationship "${r.id}" cannot link an element to itself.`)
     if (typeof r.description !== 'string') return fail(`Relationship "${r.id}" needs a description string.`)
-    const pair = `${r.from}->${r.to}`
+    const pair = JSON.stringify([r.from, r.to])
     if (directedPairs.has(pair)) return fail(`Duplicate directed relationship "${r.from}" -> "${r.to}".`)
     directedPairs.add(pair)
     relationships.push({ id: r.id, from: r.from, to: r.to, description: r.description })
@@ -90,9 +90,19 @@ export function parseModel(text: string): Result {
 
   const layout: Model['layout'] = {}
   for (const [diagram, positions] of Object.entries(raw.layout)) {
+    // Diagram keys must be ones the app generates: 'landscape', 'context:<systemId>',
+    // 'container:<systemId>', or 'component:<containerId>' for an existing owner.
+    // (Also rejects '__proto__' etc., whose assignment would corrupt the object.)
+    const scoped = /^(context|container|component):(.+)$/.exec(diagram)
+    if (diagram !== 'landscape') {
+      const owner = scoped ? byId.get(scoped[2]) : undefined
+      const ownerOk = scoped && (scoped[1] === 'component' ? owner?.type === 'Container' : owner?.type === 'Software System')
+      if (!ownerOk) return fail(`Layout "${diagram}" is not a known diagram.`)
+    }
     if (!isRecord(positions)) return fail(`Layout "${diagram}" must be an object.`)
     layout[diagram] = {}
     for (const [elementId, pos] of Object.entries(positions)) {
+      if (!byId.has(elementId)) return fail(`Layout "${diagram}" references missing element "${elementId}".`)
       if (!isRecord(pos) || typeof pos.x !== 'number' || typeof pos.y !== 'number' || !Number.isFinite(pos.x) || !Number.isFinite(pos.y))
         return fail(`Layout "${diagram}" position for "${elementId}" must have numeric x/y.`)
       layout[diagram][elementId] = { x: pos.x, y: pos.y }
