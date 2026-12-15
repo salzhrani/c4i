@@ -51,11 +51,30 @@ export function diagramToMermaid(model: Model, scope: Scope): string {
   const inside = boundaryOwner ? view.elements.filter((v) => v.primary) : []
   const outside = boundaryOwner ? view.elements.filter((v) => !v.primary) : view.elements
 
-  for (const v of outside) lines.push(`    ${elementLine(v.element, at(v.element.id))}`)
-  if (boundaryOwner) {
-    lines.push(`    Container_Boundary(b0, ${q(boundaryOwner.name)}) {`)
-    for (const v of inside) lines.push(`        ${elementLine(v.element, at(v.element.id))}`)
+  // Nested, as in the C4 component view: System_Boundary > Container_Boundary
+  // around the components, sibling containers inside the system only.
+  const system =
+    scope.level === 'component' && boundaryOwner?.parentId
+      ? model.elements.find((e) => e.id === boundaryOwner.parentId)
+      : undefined
+  if (scope.level === 'component' && boundaryOwner && system) {
+    const siblings = outside.filter((v) => v.element.type === 'Container' && v.element.parentId === system.id)
+    const farOutside = outside.filter((v) => !siblings.includes(v))
+    for (const v of farOutside) lines.push(`    ${elementLine(v.element, at(v.element.id))}`)
+    lines.push(`    System_Boundary(b0, ${q(system.name)}) {`)
+    lines.push(`        Container_Boundary(b1, ${q(boundaryOwner.name)}) {`)
+    for (const v of inside) lines.push(`            ${elementLine(v.element, at(v.element.id))}`)
+    lines.push('        }')
+    for (const v of siblings) lines.push(`        ${elementLine(v.element, at(v.element.id))}`)
     lines.push('    }')
+  }
+  if (!(scope.level === 'component' && boundaryOwner && system)) {
+    for (const v of outside) lines.push(`    ${elementLine(v.element, at(v.element.id))}`)
+    if (boundaryOwner) {
+      lines.push(`    Container_Boundary(b0, ${q(boundaryOwner.name)}) {`)
+      for (const v of inside) lines.push(`        ${elementLine(v.element, at(v.element.id))}`)
+      lines.push('    }')
+    }
   }
   for (const r of view.relationships) {
     lines.push(`    Rel(${at(r.from)}, ${at(r.to)}, ${q(r.description)})`)

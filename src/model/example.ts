@@ -73,12 +73,13 @@ export function exampleModel(): Model {
         api: { x: 420, y: 180 },
       },
       'component:api': {
-        web: { x: 40, y: 40 },
-        authSvc: { x: 340, y: 40 },
-        accountSvc: { x: 340, y: 260 },
+        web: { x: 40, y: 80 },
+        authSvc: { x: 340, y: 80 },
+        accountSvc: { x: 340, y: 280 },
         notifyPub: { x: 340, y: 480 },
-        db: { x: 640, y: 40 },
-        s3: { x: 640, y: 260 },
+        db: { x: 640, y: 80 },
+        // Mainframe (external) sits outside the system boundary.
+        s3: { x: 900, y: 260 },
         mq: { x: 640, y: 480 },
       },
     },

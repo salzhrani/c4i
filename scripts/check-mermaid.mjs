@@ -42,10 +42,15 @@ assert.ok(out.includes('Rel(e1, e2, "Makes API calls to")'), out)
 assert.ok(out.includes('System_Ext(e6, "Email System", "Internal Microsoft Exchange.")'), out)
 assert.ok(out.indexOf('System_Ext(e6,') < out.indexOf('Container_Boundary'), out)
 
-// Component -> C4Component, boundary is the container, technology slot kept only when needed.
+// Component -> C4Component, nested boundaries: System_Boundary > Container_Boundary,
+// sibling containers inside the system only, technology slot kept only when needed.
 out = diagramToMermaid(model, { level: 'component', containerId: 'api' })
 assert.ok(out.startsWith('C4Component\n'), out)
-assert.ok(out.includes('Container_Boundary(b0, "API Application") {'), out)
+assert.ok(out.includes('System_Boundary(b0, "Internet Banking System") {'), out)
+assert.ok(out.includes('Container_Boundary(b1, "API Application") {'), out)
+assert.ok(out.includes('Container(e5, "Web Application", "React", "Delivers static content and the SPA.")'), out)
+assert.ok(out.indexOf('System_Boundary') < out.indexOf('Container_Boundary'), out)
+assert.ok(out.indexOf('Container_Boundary') < out.indexOf('Container(e5,'), out)
 assert.ok(out.includes('Component(e1, "Authentication Service", "Java / Spring Security", "Validates credentials and issues sessions.")'), out)
 assert.ok(out.includes('ContainerDb(e6, "Database", "Oracle Database Schema", "Stores user registration and auth data.")'), out)
 

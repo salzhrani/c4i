@@ -161,22 +161,34 @@ export function App() {
   const scope = nav[nav.length - 1]
   const view = useMemo(() => deriveDiagram(model, scope), [model, scope])
 
-  // Boundary enclosing the primary elements: the system on a Container diagram,
-  // the container on a Component diagram (as in the C4 container view reference).
-  const boundary = (() => {
-    if (scope.level !== 'container' && scope.level !== 'component') return null
+  // Boundaries (as in the C4 reference views): a Container diagram gets the system
+  // boundary around its containers; a Component diagram gets two nested boundaries -
+  // the system around everything of that system shown (components + sibling
+  // containers), and the container around its components.
+  const boundaries = (() => {
+    const box = (els: typeof view.elements, pad: number, owner: Element) => {
+      const left = Math.min(...els.map((v) => v.x)) - pad
+      const top = Math.min(...els.map((v) => v.y)) - pad
+      const right = Math.max(...els.map((v) => v.x + widthOf(v.element))) + pad
+      const bottom = Math.max(...els.map((v) => v.y + heightOf(v.element, model))) + pad
+      return { left, top, width: right - left, height: bottom - top, owner }
+    }
     const prim = view.elements.filter((v) => v.primary)
-    if (!prim.length) return null
-    const owner = model.elements.find(
-      (e) => e.id === (scope.level === 'container' ? scope.systemId : scope.containerId),
-    )
-    if (!owner) return null
-    const pad = 26
-    const left = Math.min(...prim.map((v) => v.x)) - pad
-    const top = Math.min(...prim.map((v) => v.y)) - pad
-    const right = Math.max(...prim.map((v) => v.x + widthOf(v.element))) + pad
-    const bottom = Math.max(...prim.map((v) => v.y + heightOf(v.element, model))) + pad
-    return { left, top, width: right - left, height: bottom - top, owner }
+    if (!prim.length) return []
+    if (scope.level === 'container') {
+      const owner = model.elements.find((e) => e.id === scope.systemId)
+      return owner ? [box(prim, 26, owner)] : []
+    }
+    if (scope.level === 'component') {
+      const container = model.elements.find((e) => e.id === scope.containerId)
+      const system = container?.parentId ? model.elements.find((e) => e.id === container.parentId) : undefined
+      if (!container || !system) return []
+      const siblings = view.elements.filter(
+        (v) => !v.primary && v.element.type === 'Container' && v.element.parentId === system.id,
+      )
+      return [box([...prim, ...siblings], 58, system), box(prim, 26, container)]
+    }
+    return []
   })()
 
   // Relationship geometry, shared by the line layer (below elements) and the
@@ -700,17 +712,18 @@ export function App() {
               setSelectedId(null)
             }}
           >
-            {boundary ? (
+            {boundaries.map((b) => (
               <div
+                key={b.owner.id}
                 className="diagram-boundary"
-                style={{ left: boundary.left, top: boundary.top, width: boundary.width, height: boundary.height }}
+                style={{ left: b.left, top: b.top, width: b.width, height: b.height }}
                 aria-hidden
               >
                 <span className="diagram-boundary__label">
-                  {boundary.owner.name} <span>[{boundary.owner.type}]</span>
+                  {b.owner.name} <span>[{b.owner.type}]</span>
                 </span>
               </div>
-            ) : null}
+            ))}
             <svg className="diagram-surface__relationships" aria-hidden>
               {relGeom.map(({ r, x1, y1, x2, y2, vx1, vy1, vx2, vy2, isSelected }) => {
                 const selectRel = (e: React.MouseEvent) => {
