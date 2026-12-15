@@ -49,6 +49,32 @@ const scopeValidIn = (mdl: Model, s: Scope): boolean =>
     ? canOpenComponentDiagram(mdl, mdl.elements.find((e) => e.id === s.containerId))
     : canDrill(mdl.elements.find((e) => e.id === s.systemId)))
 
+// Browser-history encoding of the navigation stack: `#/`, `#/context/<id>`,
+// `#/container/<id>`, `#/component/<id>`. Back/Forward (popstate) restores the
+// stack; deep links land directly on the encoded diagram.
+const scopeToHash = (s: Scope): string =>
+  s.level === 'landscape'
+    ? '#/'
+    : s.level === 'component'
+      ? `#/component/${encodeURIComponent(s.containerId)}`
+      : `#/${s.level}/${encodeURIComponent(s.systemId)}`
+
+function stackFromHash(hash: string, mdl: Model): Scope[] {
+  const match = /^#\/(\w+)(?:\/(.+))?$/.exec(hash)
+  if (!match) return [LANDSCAPE]
+  const [, level, rawId] = match
+  const id = rawId ? decodeURIComponent(rawId) : ''
+  const stack =
+    level === 'context' && id
+      ? contextStack(id)
+      : level === 'container' && id
+        ? containerStack(id)
+        : level === 'component' && id
+          ? (componentStack(mdl, id) ?? [LANDSCAPE])
+          : [LANDSCAPE]
+  return truncateNavForInvalid(stack, (s) => scopeValidIn(mdl, s))
+}
+
 function PersonGlyph() {
   return (
     <svg className="person-glyph" viewBox="0 0 80 72" width="56" height="50" aria-hidden>
@@ -551,6 +577,39 @@ export function App() {
     setConnectFromId(null)
     setConnectHint(null)
   }
+
+  // Browser history: push the encoded scope on navigation; restore the stack
+  // from the hash on deep-link load and on Back/Forward (popstate).
+  const suppressHashPush = useRef(false)
+  useEffect(() => {
+    const desired = scopeToHash(scope)
+    if (window.location.hash === desired) {
+      suppressHashPush.current = false
+      return
+    }
+    if (!window.location.hash) {
+      window.history.replaceState(null, '', desired)
+      suppressHashPush.current = false
+    } else if (suppressHashPush.current) {
+      suppressHashPush.current = false
+      window.history.replaceState(null, '', desired)
+    } else {
+      window.history.pushState(null, '', desired)
+    }
+  }, [scope])
+  useEffect(() => {
+    const applyHash = () => {
+      suppressHashPush.current = true
+      stopConnecting()
+      setNav(stackFromHash(window.location.hash, modelRef.current))
+    }
+    // Deep link on mount only when the hash encodes a diagram; ''/'#/' is the
+    // default Landscape nav already, and the sync effect replaces '' with '#/'.
+    if (window.location.hash && window.location.hash !== '#/') applyHash()
+    window.addEventListener('popstate', applyHash)
+    return () => window.removeEventListener('popstate', applyHash)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const toggleConnecting = () => {
     if (connecting) return stopConnecting()
