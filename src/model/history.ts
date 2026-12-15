@@ -58,11 +58,15 @@ export function redoHistory(state: HistoryState): HistoryState {
 export function updateElement(
   model: Model,
   id: string,
-  patch: Partial<Pick<Element, 'name' | 'description'>>,
+  patch: Partial<Pick<Element, 'name' | 'description' | 'external'>>,
 ): Model {
   const el = model.elements.find((e) => e.id === id)
-  if (!el || (patch.name === undefined || patch.name === el.name) && (patch.description === undefined || patch.description === el.description))
-    return model
+  if (!el) return model
+  const unchanged =
+    (patch.name === undefined || patch.name === el.name) &&
+    (patch.description === undefined || patch.description === el.description) &&
+    (patch.external === undefined || patch.external === !!el.external)
+  if (unchanged) return model
   return { ...model, elements: model.elements.map((e) => (e.id === id ? { ...e, ...patch } : e)) }
 }
 
