@@ -1,4 +1,4 @@
-import { diagramId, type Element, type Model, type Pos } from './types.ts'
+import { diagramId, type Element, type Model, type Pos, type Relationship } from './types.ts'
 
 const CAP = 100
 
@@ -74,6 +74,30 @@ export function moveElement(model: Model, diagram: string, id: string, pos: Pos)
     ...model,
     layout: { ...model.layout, [diagram]: { ...model.layout[diagram], [id]: clamped } },
   }
+}
+
+// Rejects (returns `model` unchanged) self-loops, duplicate directed
+// (from,to) pairs, and endpoints that are not elements. Reverse direction is distinct.
+export function addRelationship(model: Model, rel: Relationship): Model {
+  const ids = new Set(model.elements.map((e) => e.id))
+  if (rel.from === rel.to || !ids.has(rel.from) || !ids.has(rel.to)) return model
+  if (model.relationships.some((r) => r.from === rel.from && r.to === rel.to)) return model
+  return { ...model, relationships: [...model.relationships, rel] }
+}
+
+export function updateRelationship(
+  model: Model,
+  id: string,
+  patch: Partial<Pick<Relationship, 'description'>>,
+): Model {
+  const rel = model.relationships.find((r) => r.id === id)
+  if (!rel || patch.description === undefined || patch.description === rel.description) return model
+  return { ...model, relationships: model.relationships.map((r) => (r.id === id ? { ...r, ...patch } : r)) }
+}
+
+export function deleteRelationship(model: Model, id: string): Model {
+  if (!model.relationships.some((r) => r.id === id)) return model
+  return { ...model, relationships: model.relationships.filter((r) => r.id !== id) }
 }
 
 export function addLandscapeElement(model: Model, el: Element): Model {

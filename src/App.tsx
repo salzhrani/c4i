@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   addLandscapeElement,
+  addRelationship,
   commitHistory,
+  deleteRelationship,
   endHistoryTx,
   initHistory,
   moveElement,
   redoHistory,
   undoHistory,
   updateElement,
+  updateRelationship,
   type HistoryState,
 } from './model/history'
 import { downloadModel, loadDraft, parseModel, saveDraft, slugify } from './model/persist'
@@ -59,6 +62,9 @@ export function App() {
   const [hist, setHist] = useState<HistoryState>(() => initHistory(loadDraft()))
   const model = hist.model
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [connecting, setConnecting] = useState(false)
+  const [connectFromId, setConnectFromId] = useState<string | null>(null)
+  const [connectHint, setConnectHint] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const canvasRef = useRef<HTMLDivElement>(null)
@@ -96,6 +102,49 @@ export function App() {
   }, [model])
 
   const selected = model.elements.find((e) => e.id === selectedId) ?? null
+  const selectedRel = model.relationships.find((r) => r.id === selectedId) ?? null
+  const endpointLabel = (id: string) => {
+    const el = model.elements.find((e) => e.id === id)
+    return el ? `${el.type} · ${el.name}` : id
+  }
+
+  const stopConnecting = () => {
+    setConnecting(false)
+    setConnectFromId(null)
+    setConnectHint(null)
+  }
+
+  const toggleConnecting = () => {
+    if (connecting) return stopConnecting()
+    setConnecting(true)
+    setConnectFromId(null)
+    setConnectHint('Connect: click the source element')
+  }
+
+  // Click-click creation: first click is `from`, second is `to`.
+  const connectClick = (el: Element): boolean => {
+    if (!connecting) return false
+    setSelectedId(el.id)
+    if (!connectFromId) {
+      setConnectFromId(el.id)
+      setConnectHint(`${el.type} · ${el.name} → click the target element`)
+      return true
+    }
+    if (el.id === connectFromId) {
+      setConnectHint('Self-relationships are not allowed - click a different target')
+      return true
+    }
+    const rel = { id: newId(), from: connectFromId, to: el.id, description: 'Uses' }
+    const next = addRelationship(model, rel)
+    if (next === model) {
+      setConnectHint('That directed relationship already exists - click another target')
+      return true
+    }
+    commit(next)
+    stopConnecting()
+    setSelectedId(rel.id)
+    return true
+  }
 
   const onImport = async (file: File | undefined) => {
     if (!file) return
@@ -122,6 +171,7 @@ export function App() {
   }
 
   const onNodePointerDown = (e: React.PointerEvent<HTMLButtonElement>, el: Element, p: Pos) => {
+    if (connecting) return // click (not drag) picks connect endpoints
     setSelectedId(el.id)
     const rect = canvasRef.current?.getBoundingClientRect()
     if (!rect) return
@@ -195,7 +245,33 @@ export function App() {
           ) : null}
           <div className="vc__props-inline">
             <p className="vc__nav-title">Selection</p>
-            {selected ? (
+            {selectedRel ? (
+              <>
+                <p className="vc__sel-type">Relationship</p>
+                <p className="vc__hint">
+                  {endpointLabel(selectedRel.from)} → {endpointLabel(selectedRel.to)}
+                </p>
+                <label className="vc__field">
+                  Description
+                  <textarea
+                    value={selectedRel.description}
+                    rows={3}
+                    onChange={(e) => commit(updateRelationship(model, selectedRel.id, { description: e.target.value }), `edit:${selectedRel.id}:description`)}
+                    onBlur={endTx}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="vc__delete-btn"
+                  onClick={() => {
+                    commit(deleteRelationship(model, selectedRel.id))
+                    setSelectedId(null)
+                  }}
+                >
+                  Delete relationship
+                </button>
+              </>
+            ) : selected ? (
               <>
                 <p className="vc__sel-type">
                   {selected.shape === 'datastore'
@@ -239,7 +315,7 @@ export function App() {
         </aside>
         <main className="vc__preview">
           <div className="vc__preview-bar">
-            <span>Preview · Landscape</span>
+            <span>{connectHint ?? 'Preview · Landscape'}</span>
             <div className="vc__preview-actions">
               <button type="button" disabled={hist.past.length === 0} title="Undo (Ctrl/Cmd+Z)" onClick={() => setHist((h) => undoHistory(h))}>
                 Undo
@@ -249,9 +325,19 @@ export function App() {
               </button>
               <button type="button" onClick={() => addElement('Person')}>Add Person</button>
               <button type="button" onClick={() => addElement('Software System')}>Add Software System</button>
+              <button type="button" aria-pressed={connecting} onClick={toggleConnecting}>
+                {connecting ? 'Cancel connect' : 'Connect'}
+              </button>
             </div>
           </div>
-          <div className="proto-canvas" ref={canvasRef} onClick={() => setSelectedId(null)}>
+          <div
+            className="proto-canvas"
+            ref={canvasRef}
+            onClick={() => {
+              if (connecting) stopConnecting()
+              setSelectedId(null)
+            }}
+          >
             <svg className="proto-canvas__edges" aria-hidden>
               {landscape.rels.map((r) => {
                 const a = model.elements.find((e) => e.id === r.from)!
@@ -262,10 +348,28 @@ export function App() {
                 const y1 = pa.y + (a.type === 'Person' ? 70 : 48)
                 const x2 = pb.x + widthOf(b) / 2
                 const y2 = pb.y + (b.type === 'Person' ? 70 : 48)
+                const isSelected = selectedId === r.id
+                const selectRel = (e: React.MouseEvent) => {
+                  e.stopPropagation()
+                  setSelectedId(r.id)
+                }
                 return (
                   <g key={r.id}>
-                    <line x1={x1} y1={y1} x2={x2} y2={y2} className="proto-edge" markerEnd="url(#arrow)" />
-                    <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 6} className="proto-edge-label">
+                    <line
+                      x1={x1} y1={y1} x2={x2} y2={y2}
+                      className="proto-edge-hit"
+                      onClick={selectRel}
+                    />
+                    <line
+                      x1={x1} y1={y1} x2={x2} y2={y2}
+                      className={`proto-edge${isSelected ? ' proto-edge--selected' : ''}`}
+                      markerEnd="url(#arrow)"
+                    />
+                    <text
+                      x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 6}
+                      className={`proto-edge-label${isSelected ? ' proto-edge-label--selected' : ''}`}
+                      onClick={selectRel}
+                    >
                       {r.description}
                     </text>
                   </g>
@@ -293,6 +397,7 @@ export function App() {
                       shape === 'datastore' ? 'proto-node--datastore' : shape === 'queue' ? 'proto-node--queue' : '',
                       el.external ? 'proto-node--external' : '',
                       selectedId === el.id ? 'proto-node--selected' : '',
+                      connectFromId === el.id ? 'proto-node--connect-from' : '',
                     ].filter(Boolean).join(' ')}
                     style={{ left: p.x, top: p.y }}
                     onPointerDown={(e) => {
@@ -304,7 +409,7 @@ export function App() {
                     onPointerCancel={endDrag}
                     onClick={(e) => {
                       e.stopPropagation()
-                      setSelectedId(el.id)
+                      if (!connectClick(el)) setSelectedId(el.id)
                     }}
                   >
                     {el.type === 'Person' ? <PersonGlyph /> : null}
