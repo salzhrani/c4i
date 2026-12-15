@@ -45,7 +45,17 @@ const widthOf = (el: Element) =>
   el.type === 'Container' && el.shape === 'datastore' ? 168 : el.type === 'Container' && el.shape === 'queue' ? 200 : 180
 
 // Approximate rendered height, for trimming a relationship to the element boundary.
-const heightOf = (el: Element) => (el.type === 'Person' ? 140 : 96)
+// A box Container grows on the Container diagram by listing its Components inside.
+const heightOf = (el: Element, model?: Model) => {
+  if (el.type === 'Person') return 140
+  if (el.type === 'Container' && el.shape === 'datastore') return 132
+  if (el.type === 'Container' && el.shape === 'queue') return 116
+  const n =
+    model && el.type === 'Container' && (el.shape ?? 'box') === 'box'
+      ? model.elements.filter((e) => e.parentId === el.id && e.type === 'Component').length
+      : 0
+  return 96 + (n ? 10 + Math.ceil(n / 2) * 22 : 0)
+}
 
 function TreeRows({ model, parentId, selectedId, onSelect, onOpenContext, onOpenContainers, onOpenComponents, depth = 0 }: {
   model: Model
@@ -149,6 +159,55 @@ export function App() {
 
   const scope = nav[nav.length - 1]
   const view = useMemo(() => deriveDiagram(model, scope), [model, scope])
+
+  // Boundary enclosing the primary elements: the system on a Container diagram,
+  // the container on a Component diagram (as in the C4 container view reference).
+  const boundary = (() => {
+    if (scope.level !== 'container' && scope.level !== 'component') return null
+    const prim = view.elements.filter((v) => v.primary)
+    if (!prim.length) return null
+    const owner = model.elements.find(
+      (e) => e.id === (scope.level === 'container' ? scope.systemId : scope.containerId),
+    )
+    if (!owner) return null
+    const pad = 26
+    const left = Math.min(...prim.map((v) => v.x)) - pad
+    const top = Math.min(...prim.map((v) => v.y)) - pad
+    const right = Math.max(...prim.map((v) => v.x + widthOf(v.element))) + pad
+    const bottom = Math.max(...prim.map((v) => v.y + heightOf(v.element, model))) + pad
+    return { left, top, width: right - left, height: bottom - top, owner }
+  })()
+
+  // Relationship geometry, shared by the line layer (below elements) and the
+  // label layer (above elements, so long labels on short edges stay readable).
+  const relGeom = view.relationships.flatMap((r) => {
+    const a = model.elements.find((e) => e.id === r.from)
+    const b = model.elements.find((e) => e.id === r.to)
+    const pa = view.elements.find((v) => v.element.id === r.from)
+    const pb = view.elements.find((v) => v.element.id === r.to)
+    if (!a || !b || !pa || !pb) return []
+    const x1 = pa.x + widthOf(a) / 2
+    const y1 = pa.y + heightOf(a, model) / 2
+    const x2 = pb.x + widthOf(b) / 2
+    const y2 = pb.y + heightOf(b, model) / 2
+    const dx = x2 - x1
+    const dy = y2 - y1
+    const dist = Math.hypot(dx, dy) || 1
+    const ux = dx / dist
+    const uy = dy / dist
+    const reach = (el: Element) =>
+      Math.min(
+        ux !== 0 ? widthOf(el) / 2 / Math.abs(ux) : Infinity,
+        uy !== 0 ? heightOf(el, model) / 2 / Math.abs(uy) : Infinity,
+        dist / 2,
+      )
+    return [{
+      r, x1, y1, x2, y2,
+      vx1: x1 + ux * reach(a), vy1: y1 + uy * reach(a),
+      vx2: x2 - ux * reach(b), vy2: y2 - uy * reach(b),
+      isSelected: selectedId === r.id,
+    }]
+  })
   const isLandscape = scope.level === 'landscape'
   // A scope can become invalid (system toggled External / removed via undo or import):
   // truncate to the nearest surviving ancestor instead of resetting to Landscape.
@@ -626,35 +685,19 @@ export function App() {
               setSelectedId(null)
             }}
           >
+            {boundary ? (
+              <div
+                className="diagram-boundary"
+                style={{ left: boundary.left, top: boundary.top, width: boundary.width, height: boundary.height }}
+                aria-hidden
+              >
+                <span className="diagram-boundary__label">
+                  {boundary.owner.name} <span>[{boundary.owner.type}]</span>
+                </span>
+              </div>
+            ) : null}
             <svg className="diagram-surface__relationships" aria-hidden>
-              {view.relationships.map((r) => {
-                const a = model.elements.find((e) => e.id === r.from)!
-                const b = model.elements.find((e) => e.id === r.to)!
-                const pa = view.elements.find((v) => v.element.id === a.id)!
-                const pb = view.elements.find((v) => v.element.id === b.id)!
-                const x1 = pa.x + widthOf(a) / 2
-                const y1 = pa.y + (a.type === 'Person' ? 70 : 48)
-                const x2 = pb.x + widthOf(b) / 2
-                const y2 = pb.y + (b.type === 'Person' ? 70 : 48)
-                // Visible line trimmed to each element boundary along the direction,
-                // so the arrowhead sits outside the (opaque) element. Hit line and
-                // label stay on the full centre-to-centre line below.
-                const dx = x2 - x1
-                const dy = y2 - y1
-                const dist = Math.hypot(dx, dy) || 1
-                const ux = dx / dist
-                const uy = dy / dist
-                const reach = (el: Element) =>
-                  Math.min(
-                    ux !== 0 ? widthOf(el) / 2 / Math.abs(ux) : Infinity,
-                    uy !== 0 ? heightOf(el) / 2 / Math.abs(uy) : Infinity,
-                    dist / 2,
-                  )
-                const vx1 = x1 + ux * reach(a)
-                const vy1 = y1 + uy * reach(a)
-                const vx2 = x2 - ux * reach(b)
-                const vy2 = y2 - uy * reach(b)
-                const isSelected = selectedId === r.id
+              {relGeom.map(({ r, x1, y1, x2, y2, vx1, vy1, vx2, vy2, isSelected }) => {
                 const selectRel = (e: React.MouseEvent) => {
                   e.stopPropagation()
                   setSelectedId(r.id)
@@ -671,13 +714,6 @@ export function App() {
                       className={`relationship${isSelected ? ' relationship--selected' : ''}`}
                       markerEnd="url(#arrow)"
                     />
-                    <text
-                      x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 6}
-                      className={`relationship-label${isSelected ? ' relationship-label--selected' : ''}`}
-                      onClick={selectRel}
-                    >
-                      {r.description}
-                    </text>
                   </g>
                 )
               })}
@@ -734,12 +770,36 @@ export function App() {
                       <span className="diagram-element__name">{el.name}</span>
                       {showTech ? <span className="diagram-element__tech">[{el.technology}]</span> : null}
                       <span className="diagram-element__desc">{el.description}</span>
+                      {scope.level === 'container' && el.type === 'Container' && shape === 'box' ? (
+                        <span className="diagram-element__components">
+                          {model.elements
+                            .filter((e) => e.parentId === el.id && e.type === 'Component')
+                            .map((c) => (
+                              <span key={c.id}>{c.name}</span>
+                            ))}
+                        </span>
+                      ) : null}
                     </span>
                     {shape === 'datastore' ? <span className="datastore-base" aria-hidden /> : null}
                   </button>
                 )
               })
             )}
+            <svg className="diagram-surface__relationship-labels" aria-hidden>
+              {relGeom.map(({ r, vx1, vy1, vx2, vy2, isSelected }) => (
+                <text
+                  key={r.id}
+                  x={(vx1 + vx2) / 2} y={(vy1 + vy2) / 2 - 6}
+                  className={`relationship-label${isSelected ? ' relationship-label--selected' : ''}`}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setSelectedId(r.id)
+                  }}
+                >
+                  {r.description}
+                </text>
+              ))}
+            </svg>
           </div>
         </main>
       </div>

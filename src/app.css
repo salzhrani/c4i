@@ -57,7 +57,61 @@ button {
   background-size: 24px 24px;
 }
 
+/* Scope boundary (like the C4 container-view system boundary): drawn behind
+   the elements, enclosing the primary elements of a Container/Component diagram. */
+.diagram-boundary {
+  position: absolute;
+  border: 2px solid #2b6cb0;
+  border-radius: 10px;
+  pointer-events: none;
+}
+
+.diagram-boundary__label {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  z-index: 2;
+  background: #f3efe6;
+  border-radius: 3px;
+  padding: 1px 4px;
+  color: #2b6cb0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.diagram-boundary__label span {
+  font-size: 10px;
+  font-weight: 500;
+}
+
+/* Components listed inside their Container box on the Container diagram. */
+.diagram-element__components {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: center;
+  margin-top: 6px;
+}
+
+.diagram-element__components span {
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid currentColor;
+  border-radius: 20px;
+  padding: 1px 7px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
 .diagram-surface__relationships {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* Label layer sits above the elements so long labels on short edges are not clipped. */
+.diagram-surface__relationship-labels {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -68,6 +122,7 @@ button {
 .relationship {
   stroke: #4a5a6a;
   stroke-width: 1.5;
+  stroke-dasharray: 6 4;
   fill: none;
 }
 
