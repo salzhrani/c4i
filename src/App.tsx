@@ -12,21 +12,29 @@ import {
   redoHistory,
   subtreeIds,
   truncateNavForDeletion,
+  truncateNavForInvalid,
   undoHistory,
   updateElement,
   updateRelationship,
   type HistoryState,
 } from './model/history'
 import { exampleModel } from './model/example'
-import { canDrill, canOpenComponentDiagram, componentStack, containerStack, deriveDiagram, hasDescendants } from './model/derive'
+import { canDrill, canOpenComponentDiagram, componentStack, containerStack, contextStack, deriveDiagram } from './model/derive'
 import { downloadModel, loadDraft, parseModel, saveDraft, slugify } from './model/persist'
 import { newId, type ContainerShape, type Element, type ElementType, type Model, type Pos, type Scope } from './model/types'
 
 const LANDSCAPE: Scope = { level: 'landscape' }
 
+// A scope survives in `mdl` if its system/container still exists and may be drilled into.
+const scopeValidIn = (mdl: Model, s: Scope): boolean =>
+  s.level === 'landscape' ||
+  (s.level === 'component'
+    ? canOpenComponentDiagram(mdl, mdl.elements.find((e) => e.id === s.containerId))
+    : canDrill(mdl.elements.find((e) => e.id === s.systemId)))
+
 function PersonGlyph() {
   return (
-    <svg className="proto-person-glyph" viewBox="0 0 80 72" width="56" height="50" aria-hidden>
+    <svg className="person-glyph" viewBox="0 0 80 72" width="56" height="50" aria-hidden>
       <circle cx="40" cy="16" r="13" fill="none" />
       <path d="M12 68 V54 C12 42 24 36 40 36 C56 36 68 42 68 54 V68 Z" fill="none" />
     </svg>
@@ -34,7 +42,10 @@ function PersonGlyph() {
 }
 
 const widthOf = (el: Element) =>
-  el.shape === 'datastore' ? 168 : el.shape === 'queue' ? 200 : 180
+  el.type === 'Container' && el.shape === 'datastore' ? 168 : el.type === 'Container' && el.shape === 'queue' ? 200 : 180
+
+// Approximate rendered height, for trimming a relationship to the element boundary.
+const heightOf = (el: Element) => (el.type === 'Person' ? 140 : 96)
 
 function TreeRows({ model, parentId, selectedId, onSelect, onOpenContext, onOpenContainers, onOpenComponents, depth = 0 }: {
   model: Model
@@ -95,8 +106,10 @@ export function App() {
   const [connectHint, setConnectHint] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
-  const canvasRef = useRef<HTMLDivElement>(null)
+  const surfaceRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<{ id: string; tx: string; dx: number; dy: number } | null>(null)
+  const modelRef = useRef(model)
+  modelRef.current = model
 
   const commit = (next: Model, tx: string | null = null) =>
     setHist((h) => commitHistory(h, next, tx))
@@ -118,28 +131,41 @@ export function App() {
     return () => clearTimeout(t)
   }, [model])
 
+  // Flush the draft synchronously on unload/hide so the last edit is not lost to the debounce.
+  useEffect(() => {
+    const flush = () => saveDraft(modelRef.current)
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush()
+    }
+    window.addEventListener('pagehide', flush)
+    window.addEventListener('beforeunload', flush)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('pagehide', flush)
+      window.removeEventListener('beforeunload', flush)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [])
+
   const scope = nav[nav.length - 1]
   const view = useMemo(() => deriveDiagram(model, scope), [model, scope])
   const isLandscape = scope.level === 'landscape'
-  // A scope can become invalid (system toggled External / removed via undo or import).
+  // A scope can become invalid (system toggled External / removed via undo or import):
+  // truncate to the nearest surviving ancestor instead of resetting to Landscape.
   useEffect(() => {
-    const invalid =
-      (scope.level === 'context' && !canDrill(model.elements.find((e) => e.id === scope.systemId))) ||
-      (scope.level === 'container' && !canDrill(model.elements.find((e) => e.id === scope.systemId))) ||
-      (scope.level === 'component' && !canOpenComponentDiagram(model, model.elements.find((e) => e.id === scope.containerId)))
-    if (invalid) {
-      setNav([LANDSCAPE])
+    if (nav.some((s) => !scopeValidIn(model, s))) {
+      setNav((n) => truncateNavForInvalid(n, (s) => scopeValidIn(model, s)))
       setConnecting(false)
       setConnectFromId(null)
       setConnectHint(null)
     }
-  }, [model, scope])
+  }, [model, nav])
 
   const openContext = (el: Element) => {
     if (!canDrill(el)) return
     if (scope.level === 'context' && scope.systemId === el.id) return
     stopConnecting()
-    setNav((n) => [...n, { level: 'context', systemId: el.id }])
+    setNav(contextStack(el.id))
     setSelectedId(el.id)
   }
   const openContainers = (el: Element) => {
@@ -172,19 +198,28 @@ export function App() {
     stopConnecting()
     setNav((n) => n.slice(0, index + 1))
   }
-  const scopeLabel = (s: Scope): string =>
-    s.level === 'landscape'
-      ? 'Landscape'
-      : model.elements.find((e) => e.id === (s.level === 'component' ? s.containerId : s.systemId))?.name ?? s.level
+  const scopeLabel = (s: Scope): string => {
+    if (s.level === 'landscape') return 'Landscape'
+    const name = model.elements.find((e) => e.id === (s.level === 'component' ? s.containerId : s.systemId))?.name ?? s.level
+    const level = s.level === 'context' ? 'Context' : s.level === 'container' ? 'Containers' : 'Components'
+    return `${name} (${level})`
+  }
 
   const selected = model.elements.find((e) => e.id === selectedId) ?? null
   const selectedViewEl = selected ? view.elements.find((v) => v.element.id === selected.id) ?? null : null
   // Relationship shown in current view (id may be a lifted-pair key, not a stored id).
   const selectedViewRel = view.relationships.find((r) => r.id === selectedId) ?? null
-  const selectedRelSource = selectedViewRel?.sourceIds.length === 1
-    ? model.relationships.find((r) => r.id === selectedViewRel.sourceIds[0]) ?? null
+  // Editable target for a shown relationship: the exact stored rel if one of the
+  // sources matches the shown endpoints, otherwise the first underlying source.
+  const selectedRelSources = selectedViewRel
+    ? selectedViewRel.sourceIds
+        .map((id) => model.relationships.find((r) => r.id === id))
+        .filter((r): r is NonNullable<typeof r> => !!r)
+    : []
+  const selectedRelExact = selectedViewRel
+    ? selectedRelSources.find((r) => r.from === selectedViewRel.from && r.to === selectedViewRel.to) ?? null
     : null
-  const selectedRel = selectedRelSource // editable iff single underlying stored rel
+  const selectedRel = selectedRelExact ?? selectedRelSources[0] ?? null
   const endpointLabel = (id: string) => {
     const el = model.elements.find((e) => e.id === id)
     return el ? `${el.type} · ${el.name}` : id
@@ -265,7 +300,7 @@ export function App() {
     if (parsed.ok) {
       commit(parsed.model)
       setSelectedId(null)
-      setNav([LANDSCAPE])
+      setNav((n) => truncateNavForInvalid(n, (s) => scopeValidIn(parsed.model, s)))
       stopConnecting()
       setError(null)
     } else {
@@ -324,23 +359,27 @@ export function App() {
     }
   }
 
-  const onNodePointerDown = (e: React.PointerEvent<HTMLButtonElement>, el: Element, p: Pos) => {
+  const onElementPointerDown = (e: React.PointerEvent<HTMLButtonElement>, el: Element, p: Pos) => {
     if (connecting) return // click (not drag) picks connect endpoints
     setSelectedId(el.id)
-    const rect = canvasRef.current?.getBoundingClientRect()
+    const rect = surfaceRef.current?.getBoundingClientRect()
     if (!rect) return
     e.currentTarget.setPointerCapture?.(e.pointerId)
+    // Grab offset from the stored layout position, via the element's own rect:
+    // the rendered rect can sit offset from (p.x, p.y) (e.g. Person margin-top
+    // for its glyph), and that offset must not become a jump on first move.
+    const elRect = e.currentTarget.getBoundingClientRect()
     dragRef.current = {
       id: el.id,
       tx: `drag:${el.id}:${newId()}`,
-      dx: e.clientX - rect.left - p.x,
-      dy: e.clientY - rect.top - p.y,
+      dx: e.clientX - elRect.left + (elRect.left - rect.left - p.x),
+      dy: e.clientY - elRect.top + (elRect.top - rect.top - p.y),
     }
   }
 
-  const onNodePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const onElementPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
     const drag = dragRef.current
-    const rect = canvasRef.current?.getBoundingClientRect()
+    const rect = surfaceRef.current?.getBoundingClientRect()
     if (!drag || !rect) return
     commit(
       moveElement(model, view.id, drag.id, {
@@ -418,6 +457,9 @@ export function App() {
                         onBlur={endTx}
                       />
                     </label>
+                    {!selectedRelExact && selectedRelSources.length > 1 ? (
+                      <p className="vc__hint">Several underlying relationships project onto this relationship - editing changes the first underlying relationship.</p>
+                    ) : null}
                     <button
                       type="button"
                       className="vc__delete-btn"
@@ -435,20 +477,19 @@ export function App() {
                       Description
                       <textarea value={selectedViewRel.description} rows={3} disabled readOnly />
                     </label>
-                    <p className="vc__hint">Several underlying relationships project onto this edge - edit one at its source diagram.</p>
                   </>
                 )}
               </>
             ) : selected ? (
               <>
                 <p className="vc__sel-type">
-                  {selected.shape === 'datastore'
+                  {selected.type === 'Container' && selected.shape === 'datastore'
                     ? 'Container · Datastore'
-                    : selected.shape === 'queue'
+                    : selected.type === 'Container' && selected.shape === 'queue'
                       ? 'Container · Queue'
                       : selected.type}
                   {selected.type === 'Software System' && selected.external ? ' · External' : ''}
-                  {selected.technology ? ` · ${selected.technology}` : ''}
+                  {(selected.type === 'Container' || selected.type === 'Component') && selected.technology ? ` · ${selected.technology}` : ''}
                 </p>
                 <label className="vc__field">
                   Name
@@ -483,7 +524,7 @@ export function App() {
                     {selected.type === 'Container' ? (
                       <>
                         <label className="vc__field">
-                          Shape
+                          Container shape
                           <select
                             value={selected.shape ?? 'box'}
                             onChange={(e) => commit(updateElement(model, selected.id, { shape: e.target.value as ContainerShape }))}
@@ -513,14 +554,10 @@ export function App() {
                       <input
                         type="checkbox"
                         checked={!!selected.external}
-                        disabled={!selected.external && hasDescendants(model, selected.id)}
                         onChange={(e) => commit(updateElement(model, selected.id, { external: e.target.checked }))}
                       />
                       External
                     </label>
-                    {!selected.external && hasDescendants(model, selected.id) ? (
-                      <p className="vc__hint">Cannot mark External while this system has Containers/Components.</p>
-                    ) : null}
                     <button
                       type="button"
                       disabled={!canDrill(selected) || (scope.level === 'context' && scope.systemId === selected.id)}
@@ -582,14 +619,14 @@ export function App() {
             </div>
           </div>
           <div
-            className="proto-canvas"
-            ref={canvasRef}
+            className="diagram-surface"
+            ref={surfaceRef}
             onClick={() => {
               if (connecting) stopConnecting()
               setSelectedId(null)
             }}
           >
-            <svg className="proto-canvas__edges" aria-hidden>
+            <svg className="diagram-surface__relationships" aria-hidden>
               {view.relationships.map((r) => {
                 const a = model.elements.find((e) => e.id === r.from)!
                 const b = model.elements.find((e) => e.id === r.to)!
@@ -599,6 +636,24 @@ export function App() {
                 const y1 = pa.y + (a.type === 'Person' ? 70 : 48)
                 const x2 = pb.x + widthOf(b) / 2
                 const y2 = pb.y + (b.type === 'Person' ? 70 : 48)
+                // Visible line trimmed to each element boundary along the direction,
+                // so the arrowhead sits outside the (opaque) element. Hit line and
+                // label stay on the full centre-to-centre line below.
+                const dx = x2 - x1
+                const dy = y2 - y1
+                const dist = Math.hypot(dx, dy) || 1
+                const ux = dx / dist
+                const uy = dy / dist
+                const reach = (el: Element) =>
+                  Math.min(
+                    ux !== 0 ? widthOf(el) / 2 / Math.abs(ux) : Infinity,
+                    uy !== 0 ? heightOf(el) / 2 / Math.abs(uy) : Infinity,
+                    dist / 2,
+                  )
+                const vx1 = x1 + ux * reach(a)
+                const vy1 = y1 + uy * reach(a)
+                const vx2 = x2 - ux * reach(b)
+                const vy2 = y2 - uy * reach(b)
                 const isSelected = selectedId === r.id
                 const selectRel = (e: React.MouseEvent) => {
                   e.stopPropagation()
@@ -608,17 +663,17 @@ export function App() {
                   <g key={r.id}>
                     <line
                       x1={x1} y1={y1} x2={x2} y2={y2}
-                      className="proto-edge-hit"
+                      className="relationship-hit"
                       onClick={selectRel}
                     />
                     <line
-                      x1={x1} y1={y1} x2={x2} y2={y2}
-                      className={`proto-edge${isSelected ? ' proto-edge--selected' : ''}`}
+                      x1={vx1} y1={vy1} x2={vx2} y2={vy2}
+                      className={`relationship${isSelected ? ' relationship--selected' : ''}`}
                       markerEnd="url(#arrow)"
                     />
                     <text
                       x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 6}
-                      className={`proto-edge-label${isSelected ? ' proto-edge-label--selected' : ''}`}
+                      className={`relationship-label${isSelected ? ' relationship-label--selected' : ''}`}
                       onClick={selectRel}
                     >
                       {r.description}
@@ -628,7 +683,7 @@ export function App() {
               })}
               <defs>
                 <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
-                  <path d="M0,0 L6,3 L0,6 Z" className="proto-edge-arrow" />
+                  <path d="M0,0 L6,3 L0,6 Z" className="relationship-arrow" />
                 </marker>
               </defs>
             </svg>
@@ -637,25 +692,27 @@ export function App() {
             ) : (
               view.elements.map(({ element: el, x, y }) => {
                 const p = { x, y }
-                const shape = el.shape ?? 'box'
+                const shape = el.type === 'Container' ? (el.shape ?? 'box') : 'box'
+                const isExternal = el.type === 'Software System' && !!el.external
+                const showTech = (el.type === 'Container' || el.type === 'Component') && !!el.technology
                 return (
                   <button
                     key={el.id}
                     type="button"
                     className={[
-                      'proto-node',
-                      `proto-node--${el.type.replace(/\s+/g, '-').toLowerCase()}`,
-                      shape === 'datastore' ? 'proto-node--datastore' : shape === 'queue' ? 'proto-node--queue' : '',
-                      el.external ? 'proto-node--external' : '',
-                      selectedId === el.id ? 'proto-node--selected' : '',
-                      connectFromId === el.id ? 'proto-node--connect-from' : '',
+                      'diagram-element',
+                      `diagram-element--${el.type.replace(/\s+/g, '-').toLowerCase()}`,
+                      shape === 'datastore' ? 'diagram-element--datastore' : shape === 'queue' ? 'diagram-element--queue' : '',
+                      isExternal ? 'diagram-element--external' : '',
+                      selectedId === el.id ? 'diagram-element--selected' : '',
+                      connectFromId === el.id ? 'diagram-element--connect-from' : '',
                     ].filter(Boolean).join(' ')}
                     style={{ left: p.x, top: p.y }}
                     onPointerDown={(e) => {
                       e.stopPropagation()
-                      onNodePointerDown(e, el, p)
+                      onElementPointerDown(e, el, p)
                     }}
-                    onPointerMove={onNodePointerMove}
+                    onPointerMove={onElementPointerMove}
                     onPointerUp={endDrag}
                     onPointerCancel={endDrag}
                     onClick={(e) => {
@@ -668,17 +725,17 @@ export function App() {
                     }}
                   >
                     {el.type === 'Person' ? <PersonGlyph /> : null}
-                    {shape === 'datastore' ? <span className="proto-cyl-cap" aria-hidden /> : null}
-                    <span className="proto-node__inner">
-                      <span className="proto-node__type">
+                    {shape === 'datastore' ? <span className="datastore-cap" aria-hidden /> : null}
+                    <span className="diagram-element__inner">
+                      <span className="diagram-element__type">
                         {el.type}
-                        {el.external ? ' · External' : ''}
+                        {isExternal ? ' · External' : ''}
                       </span>
-                      <span className="proto-node__name">{el.name}</span>
-                      {el.technology ? <span className="proto-node__tech">[{el.technology}]</span> : null}
-                      <span className="proto-node__desc">{el.description}</span>
+                      <span className="diagram-element__name">{el.name}</span>
+                      {showTech ? <span className="diagram-element__tech">[{el.technology}]</span> : null}
+                      <span className="diagram-element__desc">{el.description}</span>
                     </span>
-                    {shape === 'datastore' ? <span className="proto-cyl-base" aria-hidden /> : null}
+                    {shape === 'datastore' ? <span className="datastore-base" aria-hidden /> : null}
                   </button>
                 )
               })

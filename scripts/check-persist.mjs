@@ -23,6 +23,21 @@ assert.equal(parseModel('{"version":2}').ok, false)
 assert.equal(parseModel('not json').ok, false)
 assert.equal(parseModel(JSON.stringify({ ...model, elements: [{ ...model.elements[2], parentId: 'nope' }] })).ok, false)
 assert.equal(parseModel(JSON.stringify({ ...model, relationships: [{ id: 'r9', from: 'p1', to: 'ghost', description: '' }] })).ok, false)
+// Shape/external/technology restricted to applicable element types; duplicate directed pair rejected.
+const withEl = (el) => JSON.stringify({ ...model, elements: [...model.elements.slice(0, 2), el], relationships: [] })
+assert.equal(parseModel(withEl({ id: 'p9', type: 'Person', name: 'X', description: '', shape: 'box', parentId: null })).ok, false) // shape on Person
+assert.equal(parseModel(withEl({ ...model.elements[2], type: 'Person', parentId: null, shape: 'datastore', external: true })).ok, false)
+assert.equal(parseModel(withEl({ id: 'c9', type: 'Container', name: 'X', description: '', external: true, parentId: 's1' })).ok, false) // external on Container
+assert.equal(parseModel(withEl({ id: 'p9', type: 'Person', name: 'X', description: '', technology: 'React', parentId: null })).ok, false) // technology on Person
+assert.equal(parseModel(withEl({ id: 's9', type: 'Software System', name: 'X', description: '', technology: 'React', parentId: null })).ok, false) // technology on System
+assert.equal(
+  parseModel(JSON.stringify({ ...model, relationships: [...model.relationships, { id: 'r2', from: 'p1', to: 's1', description: 'Again' }] })).ok,
+  false,
+) // duplicate directed (from,to) pair
+assert.equal(
+  parseModel(JSON.stringify({ ...model, relationships: [...model.relationships, { id: 'r2', from: 's1', to: 'p1', description: 'Reverse ok' }] })).ok,
+  true,
+) // reverse direction is distinct
 assert.equal(slugify('Internet Banking!'), 'internet-banking')
 assert.equal(slugify('!!!'), 'untitled-model')
 // Draft: refresh restores saved model; corrupted draft falls back to empty.

@@ -42,11 +42,17 @@ const m = {
   layout: { landscape: { s1: { x: 999, y: 999 } } },
 }
 
-// Landscape: all roots, only exact root-root rels (no lifting).
+// Landscape: all roots; flat rels lifted to root pairs and deduped (like Context).
 const land = deriveDiagram(m, { level: 'landscape' })
 assert.equal(land.id, 'landscape')
 assert.deepEqual(land.elements.map((e) => e.element.id).sort(), ['p1', 'p2', 's1', 's2', 's3'])
-assert.deepEqual(land.relationships.map((r) => r.id).sort(), ['r1', 'r4', 'r5', 'r7'])
+assert.deepEqual(land.relationships.map((r) => r.id).sort(), ['lifted:p1->s1', 'lifted:s1->s2', 'lifted:s3->s1', 'r4', 'r5', 'r7'])
+const landByPair = Object.fromEntries(land.relationships.map((r) => [`${r.from}->${r.to}`, r]))
+assert.deepEqual(landByPair['p1->s1'].sourceIds, ['r1', 'r8']) // r8 p1->comp1 lifts to p1->s1
+assert.deepEqual(landByPair['s1->s2'].sourceIds, ['r2', 'r6', 'r11', 'r13']) // container/component rels lift to s1->s2
+assert.deepEqual(landByPair['s3->s1'].sourceIds, ['r3', 'r12'])
+assert.equal(land.relationships.some((r) => r.from === 's1' && r.to === 's1'), false) // internal rels collapse/drop
+assert.equal(landByPair['p1->s3'].id, 'r4') // single exact rel keeps its id
 assert.equal(land.elements.find((e) => e.element.id === 's1').x, 999)
 
 // Context(s1): s1 + neighbours via rels incident to s1/descendants, far ends lifted to system level.
@@ -66,7 +72,7 @@ assert.equal(byPair['p1->s1'].projected, true)
 assert.equal(byPair['p1->s1'].id, 'lifted:p1->s1')
 assert.deepEqual(byPair['s3->s1'].sourceIds, ['r3', 'r12']) // s3->c1 and s3->comp1 both lift to s3->s1
 
-// Editing the underlying flat rel is reflected in the projected edge.
+// Editing the underlying flat rel is reflected in the projected relationship.
 const m2 = updateRelationship(m, 'r3', { description: 'Feeds daily' })
 assert.equal(deriveDiagram(m2, { level: 'context', systemId: 's1' }).relationships.find((r) => r.from === 's3').description, 'Feeds daily')
 
@@ -102,6 +108,15 @@ assert.equal(h.past.length, 1)
 assert.equal(updateElement(h.model, 's3', { external: true }), h.model)
 h = undoHistory(h)
 assert.equal(h.model.elements.find((e) => e.id === 's3').external, undefined)
+
+// External with descendants: allowed at model level; not drilled, descendants remain in the tree.
+const mExt = updateElement(m, 's1', { external: true })
+assert.equal(mExt.elements.find((e) => e.id === 's1').external, true)
+assert.equal(canDrill(mExt.elements.find((e) => e.id === 's1')), false)
+assert.deepEqual(deriveDiagram(mExt, { level: 'context', systemId: 's1' }).elements, [])
+assert.ok(mExt.elements.some((e) => e.id === 'c1' && e.parentId === 's1'))
+assert.ok(deriveDiagram(mExt, { level: 'landscape' }).elements.some((e) => e.element.id === 's1'))
+assert.deepEqual(parseModel(serializeModel(mExt)), { ok: true, model: mExt })
 
 // --- Ticket 05: Container diagram (containers of S + cross-boundary neighbours lifted) ---
 const cont = deriveDiagram(m, { level: 'container', systemId: 's1' })
