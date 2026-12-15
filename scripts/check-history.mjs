@@ -43,13 +43,14 @@ assert.equal(h.past.length, 4)
 h = undoHistory(h)
 assert.equal(h.model.elements[0].description, '')
 
-// Drag coalesces under one tx, clamps to >= 0, and only touches that diagram's layout.
+// Drag coalesces under one tx, keeps negative positions (no >= 0 clamp - that
+// snapped elements dragged above/left of the origin back to 0), one diagram only.
 h = commitHistory(h, moveElement(h.model, 'landscape', 'p1', { x: 10, y: 20 }), 'drag:p1')
 h = commitHistory(h, moveElement(h.model, 'landscape', 'p1', { x: -5, y: 99 }), 'drag:p1')
-assert.deepEqual(h.model.layout.landscape.p1, { x: 0, y: 99 })
+assert.deepEqual(h.model.layout.landscape.p1, { x: -5, y: 99 })
 h = endHistoryTx(h)
 h = undoHistory(h) // one step undoes the whole drag
-assert.notDeepEqual(h.model.layout.landscape.p1, { x: 0, y: 99 })
+assert.notDeepEqual(h.model.layout.landscape.p1, { x: -5, y: 99 })
 
 // Undo on empty past is a no-op; a fresh commit clears the redo stack.
 h = undoHistory(h)

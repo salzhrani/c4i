@@ -73,12 +73,13 @@ export function updateElement(
 }
 
 export function moveElement(model: Model, diagram: string, id: string, pos: Pos): Model {
-  const clamped = { x: Math.max(0, pos.x), y: Math.max(0, pos.y) }
+  // Negative positions are kept as-is: React Flow pans/zooms to them, and
+  // clamping to >= 0 made elements dragged above/left of the origin snap back.
   const current = model.layout[diagram]?.[id]
-  if (current && current.x === clamped.x && current.y === clamped.y) return model
+  if (current && current.x === pos.x && current.y === pos.y) return model
   return {
     ...model,
-    layout: { ...model.layout, [diagram]: { ...model.layout[diagram], [id]: clamped } },
+    layout: { ...model.layout, [diagram]: { ...model.layout[diagram], [id]: pos } },
   }
 }
 
