@@ -351,8 +351,6 @@ export function App() {
         id: el.id,
         type: 'element',
         position: { x: v.x, y: v.y },
-        selected: selectedId === el.id,
-        draggable: !connecting,
         deletable: false,
         data: {
           el,
@@ -360,7 +358,7 @@ export function App() {
           isExternal,
           showTech: (el.type === 'Container' || el.type === 'Component') && !!el.technology,
           extColor: isExternal ? externalColorFor(el.id) : undefined,
-          connectFrom: connectFromId === el.id,
+          connectFrom: false,
           chips:
             scope.level === 'container' && el.type === 'Container' && shape === 'box'
               ? model.elements.filter((e) => e.parentId === el.id && e.type === 'Component').map((c) => c.name)
@@ -369,7 +367,27 @@ export function App() {
       } as RenderNode
     })
     setRfNodes([...boundaryNodes, ...elementNodes])
-  }, [view, model, selectedId, connectFromId, connecting, scope])
+    // NOTE: no selectedId/connecting deps on purpose. Rebuilding the whole nodes
+    // array on selection change makes React Flow re-adopt nodes and reset their
+    // measured size for a frame - a fast second click (double-click) then lands
+    // on the pane instead of the node. Selection is synced separately below.
+  }, [view, model, scope])
+
+  // Sync selection/connect-source flags onto the existing node objects.
+  useEffect(() => {
+    setRfNodes((nds) => {
+      let changed = false
+      const next = nds.map((n) => {
+        if (n.type !== 'element') return n
+        const sel = n.id === selectedId
+        const cls = n.id === connectFromId ? 'connect-from-node' : undefined
+        if (n.selected === sel && n.className === cls) return n
+        changed = true
+        return { ...n, selected: sel, className: cls }
+      })
+      return changed ? next : nds
+    })
+  }, [selectedId, connectFromId, setRfNodes])
 
   // Frame the whole diagram (elements + boundaries) when the shown element set
   // changes (diagram switch, import, add/delete) - only once the node state
