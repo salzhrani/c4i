@@ -371,6 +371,7 @@ export function App() {
   // selection, or connect source changes; drags apply locally via onNodesChange
   // and commit to the model (one history step) on drag stop.
   const rfRef = useRef<ReactFlowInstance<RenderNode, Edge> | null>(null)
+  const lastClickRef = useRef<{ id: string; at: number } | null>(null)
   const [rfReady, setRfReady] = useState(false)
   const fittedFor = useRef<string | null>(null)
   const [rfNodes, setRfNodes, onRfNodesChange] = useNodesState<RenderNode>([])
@@ -615,7 +616,9 @@ export function App() {
     } else {
       window.history.pushState(null, '', desired)
     }
-  }, [scope, viewMode])
+    // `nav` included so a popstate restoring the same scope object (LANDSCAPE is
+    // a shared constant) still reruns this effect and consumes the suppress flag.
+  }, [scope, viewMode, nav])
   useEffect(() => {
     const applyHash = () => {
       suppressHashPush.current = true
@@ -1069,13 +1072,25 @@ export function App() {
                 nodeTypes={nodeTypes}
                 onNodesChange={onRfNodesChange}
                 onNodeClick={(_, node) => {
-                  if (viewMode || node.type !== 'element') return
+                  if (node.type !== 'element') return
                   const el = model.elements.find((e) => e.id === node.id)
-                  if (el && !connectClick(el)) setSelectedId(el.id)
-                }}
-                onNodeDoubleClick={(_, node) => {
-                  const el = model.elements.find((e) => e.id === node.id)
-                  if (el) drill(el)
+                  if (!el) return
+                  if (connecting) {
+                    connectClick(el)
+                    return
+                  }
+                  // Double-click detection here rather than onNodeDoubleClick:
+                  // React Flow only wires dblclick through its drag handling,
+                  // which is disabled in view mode (nodesDraggable=false).
+                  const now = Date.now()
+                  const last = lastClickRef.current
+                  lastClickRef.current = { id: el.id, at: now }
+                  if (last?.id === el.id && now - last.at < 450) {
+                    lastClickRef.current = null
+                    drill(el)
+                    return
+                  }
+                  if (!viewMode) setSelectedId(el.id)
                 }}
                 onNodeDragStop={(_, node) => {
                   if (!viewMode && node.type === 'element') commit(moveElement(model, view.id, node.id, node.position))
@@ -1091,7 +1106,7 @@ export function App() {
                 }}
                 nodesDraggable={!viewMode && !connecting}
                 nodesConnectable={false}
-                elementsSelectable={!viewMode}
+                elementsSelectable
                 deleteKeyCode={null}
                 minZoom={0.15}
                 maxZoom={2.5}
