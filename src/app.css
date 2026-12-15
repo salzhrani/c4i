@@ -92,6 +92,8 @@ button {
 
 .proto-node {
   position: absolute;
+  touch-action: none;
+  user-select: none;
   width: 180px;
   padding: 0.55rem 0.65rem 0.65rem;
   border: 1.5px solid transparent;
@@ -419,6 +421,52 @@ button {
   background: var(--panel);
   border-radius: 6px;
   padding: 0.25rem 0.55rem;
+}
+
+.vc__preview-bar button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.vc__preview-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.vc__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0.5rem 0.85rem 0;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.vc__field input,
+.vc__field textarea {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  padding: 0.35rem 0.5rem;
+  font-size: 0.85rem;
+  text-transform: none;
+  letter-spacing: normal;
+  width: 100%;
+}
+
+.vc__field--inline {
+  flex-direction: row;
+  align-items: center;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 0.82rem;
+}
+
+.vc__field--inline input {
+  width: auto;
 }
 
 .proto-node--component {

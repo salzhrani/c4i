@@ -1,6 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  addLandscapeElement,
+  commitHistory,
+  endHistoryTx,
+  initHistory,
+  moveElement,
+  redoHistory,
+  undoHistory,
+  updateElement,
+  type HistoryState,
+} from './model/history'
 import { downloadModel, loadDraft, parseModel, saveDraft, slugify } from './model/persist'
-import { diagramId, type Element, type Model } from './model/types'
+import { diagramId, newId, type Element, type ElementType, type Model, type Pos } from './model/types'
+
+const LANDSCAPE_ID = diagramId({ level: 'landscape' })
 
 function PersonGlyph() {
   return (
@@ -43,10 +56,28 @@ function TreeRows({ model, parentId, selectedId, onSelect, depth = 0 }: {
 }
 
 export function App() {
-  const [model, setModel] = useState<Model>(loadDraft)
+  const [hist, setHist] = useState<HistoryState>(() => initHistory(loadDraft()))
+  const model = hist.model
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const canvasRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<{ id: string; tx: string; dx: number; dy: number } | null>(null)
+
+  const commit = (next: Model, tx: string | null = null) =>
+    setHist((h) => commitHistory(h, next, tx))
+  const endTx = () => setHist((h) => endHistoryTx(h))
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.metaKey && !e.ctrlKey) return
+      if (e.key.toLowerCase() !== 'z') return
+      e.preventDefault()
+      setHist((h) => (e.shiftKey ? redoHistory(h) : undoHistory(h)))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   useEffect(() => {
     const t = setTimeout(() => saveDraft(model), 300)
@@ -56,7 +87,7 @@ export function App() {
   const landscape = useMemo(() => {
     const members = model.elements.filter((e) => e.parentId === null)
     const pos = new Map(members.map((el, i) => {
-      const p = model.layout[diagramId({ level: 'landscape' })]?.[el.id]
+      const p = model.layout[LANDSCAPE_ID]?.[el.id]
       return [el.id, p ?? { x: 40 + (i % 3) * 260, y: 40 + Math.floor(i / 3) * 180 }]
     }))
     const memberIds = new Set(members.map((e) => e.id))
@@ -70,12 +101,55 @@ export function App() {
     if (!file) return
     const parsed = parseModel(await file.text())
     if (parsed.ok) {
-      setModel(parsed.model)
+      commit(parsed.model)
       setSelectedId(null)
       setError(null)
     } else {
       setError(`Import failed: ${parsed.error}`)
     }
+  }
+
+  const addElement = (type: Extract<ElementType, 'Person' | 'Software System'>) => {
+    const el: Element = {
+      id: newId(),
+      type,
+      name: type === 'Person' ? 'New Person' : 'New Software System',
+      description: '',
+      parentId: null,
+    }
+    commit(addLandscapeElement(model, el))
+    setSelectedId(el.id)
+  }
+
+  const onNodePointerDown = (e: React.PointerEvent<HTMLButtonElement>, el: Element, p: Pos) => {
+    setSelectedId(el.id)
+    const rect = canvasRef.current?.getBoundingClientRect()
+    if (!rect) return
+    e.currentTarget.setPointerCapture?.(e.pointerId)
+    dragRef.current = {
+      id: el.id,
+      tx: `drag:${el.id}:${newId()}`,
+      dx: e.clientX - rect.left - p.x,
+      dy: e.clientY - rect.top - p.y,
+    }
+  }
+
+  const onNodePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current
+    const rect = canvasRef.current?.getBoundingClientRect()
+    if (!drag || !rect) return
+    commit(
+      moveElement(model, LANDSCAPE_ID, drag.id, {
+        x: e.clientX - rect.left - drag.dx,
+        y: e.clientY - rect.top - drag.dy,
+      }),
+      drag.tx,
+    )
+  }
+
+  const endDrag = () => {
+    dragRef.current = null
+    endTx()
   }
 
   return (
@@ -131,8 +205,32 @@ export function App() {
                       : selected.type}
                   {selected.technology ? ` · ${selected.technology}` : ''}
                 </p>
-                <p className="vc__sel-name">{selected.name}</p>
-                <p className="vc__sel-desc">{selected.description}</p>
+                <label className="vc__field">
+                  Name
+                  <input
+                    value={selected.name}
+                    onChange={(e) => commit(updateElement(model, selected.id, { name: e.target.value }), `edit:${selected.id}:name`)}
+                    onBlur={endTx}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.currentTarget.blur()
+                    }}
+                  />
+                </label>
+                <label className="vc__field">
+                  Description
+                  <textarea
+                    value={selected.description}
+                    rows={3}
+                    onChange={(e) => commit(updateElement(model, selected.id, { description: e.target.value }), `edit:${selected.id}:description`)}
+                    onBlur={endTx}
+                  />
+                </label>
+                {selected.type === 'Software System' ? (
+                  <label className="vc__field vc__field--inline">
+                    <input type="checkbox" checked={!!selected.external} disabled readOnly />
+                    External
+                  </label>
+                ) : null}
               </>
             ) : (
               <p className="vc__hint">Nothing selected. Import a model or pick an element in the tree.</p>
@@ -142,8 +240,18 @@ export function App() {
         <main className="vc__preview">
           <div className="vc__preview-bar">
             <span>Preview · Landscape</span>
+            <div className="vc__preview-actions">
+              <button type="button" disabled={hist.past.length === 0} title="Undo (Ctrl/Cmd+Z)" onClick={() => setHist((h) => undoHistory(h))}>
+                Undo
+              </button>
+              <button type="button" disabled={hist.future.length === 0} title="Redo (Shift+Ctrl/Cmd+Z)" onClick={() => setHist((h) => redoHistory(h))}>
+                Redo
+              </button>
+              <button type="button" onClick={() => addElement('Person')}>Add Person</button>
+              <button type="button" onClick={() => addElement('Software System')}>Add Software System</button>
+            </div>
           </div>
-          <div className="proto-canvas" onClick={() => setSelectedId(null)}>
+          <div className="proto-canvas" ref={canvasRef} onClick={() => setSelectedId(null)}>
             <svg className="proto-canvas__edges" aria-hidden>
               {landscape.rels.map((r) => {
                 const a = model.elements.find((e) => e.id === r.from)!
@@ -187,6 +295,13 @@ export function App() {
                       selectedId === el.id ? 'proto-node--selected' : '',
                     ].filter(Boolean).join(' ')}
                     style={{ left: p.x, top: p.y }}
+                    onPointerDown={(e) => {
+                      e.stopPropagation()
+                      onNodePointerDown(e, el, p)
+                    }}
+                    onPointerMove={onNodePointerMove}
+                    onPointerUp={endDrag}
+                    onPointerCancel={endDrag}
                     onClick={(e) => {
                       e.stopPropagation()
                       setSelectedId(el.id)
