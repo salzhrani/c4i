@@ -1155,6 +1155,8 @@ export function App() {
                   setRfReady(true)
                 }}
                 nodesDraggable={!viewMode && !connecting}
+                snapToGrid
+                snapGrid={[24, 24]}
                 nodesConnectable={false}
                 elementsSelectable
                 deleteKeyCode={null}
