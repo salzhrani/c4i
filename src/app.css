@@ -1,3 +1,5 @@
+@import "@ui-sdk/core/layer.css";
+
 /* Styles - intentionally not production design tokens */
 
 :root {
@@ -14,6 +16,19 @@
   --danger-ish: #8b3a3a;
   --font: 'DM Sans', system-ui, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, monospace;
+  /* ui-sdk default theme, mapped onto the palette above. */
+  --ui-background: var(--panel);
+  --ui-foreground: var(--ink);
+  --ui-muted: #ebe6db;
+  --ui-muted-foreground: var(--ink-muted);
+  --ui-border: var(--line);
+  --ui-input: #857f70;
+  --ui-primary: var(--accent);
+  --ui-primary-foreground: #fffdf8;
+  --ui-ring: var(--accent);
+  --ui-radius: 6px;
+  --ui-font-sans: var(--font);
+  --ui-font-mono: var(--mono);
 }
 
 * {
@@ -38,6 +53,13 @@ textarea {
 
 button {
   cursor: pointer;
+}
+
+/* ui-sdk's web.css fixes control heights; the chrome paddings below size them. */
+[data-slot='button'],
+[data-slot='toggle'],
+[data-slot='select-trigger'] {
+  height: auto;
 }
 
 /* - Diagram surface - */
@@ -487,7 +509,7 @@ button {
   font-size: 0.8rem;
 }
 
-.vc__include select {
+.vc__include [data-slot='select-trigger'] {
   border: 1px solid var(--line);
   background: var(--panel);
   border-radius: 6px;
@@ -510,7 +532,8 @@ button {
 
 .vc__field input,
 .vc__field select,
-.vc__field textarea {
+.vc__field textarea,
+.vc__field [data-slot='select-trigger'] {
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--panel);
@@ -525,6 +548,7 @@ button {
 .vc__field--inline {
   flex-direction: row;
   align-items: center;
+  gap: 0.5rem;
   text-transform: none;
   letter-spacing: normal;
   font-size: 0.82rem;

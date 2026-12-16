@@ -39,6 +39,15 @@ import { canDrill, canOpenComponentDiagram, componentStack, containerStack, cont
 import { downloadMermaid } from './model/mermaid'
 import { downloadModel, loadDraft, parseModel, saveDraft, slugify } from './model/persist'
 import { emptyModel, externalColorFor, newId, type ContainerShape, type Element, type ElementType, type Model, type Scope } from './model/types'
+import { Button } from '@ui-sdk/react/button'
+import { Toggle } from '@ui-sdk/react/toggle'
+import { Switch, SwitchThumb } from '@ui-sdk/react/switch'
+import { Field, FieldLabel } from '@ui-sdk/react/field'
+import { Input } from '@ui-sdk/react/input'
+import { Textarea } from '@ui-sdk/react/textarea'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@ui-sdk/react/select'
+import { confirm } from '@ui-sdk/react/alert-dialog'
+import { OverlayHost } from '@ui-sdk/react/overlays'
 
 const LANDSCAPE: Scope = { level: 'landscape' }
 
@@ -192,31 +201,30 @@ function TreeRows({ model, parentId, selectedId, onSelect, onOpenContext, onOpen
         .filter((e) => e.parentId === parentId)
         .map((el) => (
           <li key={el.id}>
-            <button
-              type="button"
+            <Button
               className={`vc__tree-item ${selectedId === el.id ? 'is-selected' : ''}`}
               onClick={() => onSelect(el.id)}
             >
               <span className="vc__tree-kind">{el.type}{el.external ? ' · External' : ''}</span>
               {el.name}
-            </button>
+            </Button>
             {parentId === null && el.type === 'Software System' && !el.external ? (
               <>
-                <button type="button" className="vc__tree-item" onClick={() => onOpenContext(el)}>
+                <Button className="vc__tree-item" onClick={() => onOpenContext(el)}>
                   <span className="vc__tree-kind">Diagram</span>
                   Context
-                </button>
-                <button type="button" className="vc__tree-item" onClick={() => onOpenContainers(el)}>
+                </Button>
+                <Button className="vc__tree-item" onClick={() => onOpenContainers(el)}>
                   <span className="vc__tree-kind">Diagram</span>
                   Containers
-                </button>
+                </Button>
               </>
             ) : null}
             {el.type === 'Container' && canOpenComponentDiagram(model, el) ? (
-              <button type="button" className="vc__tree-item" onClick={() => onOpenComponents(el)}>
+              <Button className="vc__tree-item" onClick={() => onOpenComponents(el)}>
                 <span className="vc__tree-kind">Diagram</span>
                 Components
-              </button>
+              </Button>
             ) : null}
             <TreeRows model={model} parentId={el.id} selectedId={selectedId} onSelect={onSelect} onOpenContext={onOpenContext} onOpenContainers={onOpenContainers} onOpenComponents={onOpenComponents} depth={depth + 1} />
           </li>
@@ -685,11 +693,15 @@ export function App() {
     return true
   }
 
-  const clearModel = () => {
+  const clearModel = async () => {
     const nonEmpty = model.elements.length > 0 || model.relationships.length > 0
     if (
       nonEmpty &&
-      !window.confirm('Clear the current model? This removes all elements and relationships (Undo can bring it back).')
+      !(await confirm({
+        title: 'Clear the current model?',
+        description: 'This removes all elements and relationships. Undo can bring it back.',
+        confirmLabel: 'Clear everything',
+      }))
     )
       return
     commit(emptyModel())
@@ -699,11 +711,15 @@ export function App() {
     setError(null)
   }
 
-  const loadExample = () => {
+  const loadExample = async () => {
     const nonEmpty = model.elements.length > 0 || model.relationships.length > 0
     if (
       nonEmpty &&
-      !window.confirm('Load the example model? This replaces your current model (Undo can bring it back).')
+      !(await confirm({
+        title: 'Load the example model?',
+        description: 'This replaces your current model. Undo can bring it back.',
+        confirmLabel: 'Load example model',
+      }))
     )
       return
     commit(exampleModel())
@@ -713,15 +729,19 @@ export function App() {
     setError(null)
   }
 
-  const deleteSelected = () => {
+  const deleteSelected = async () => {
     if (!selected) return
     const removed = subtreeIds(model, selected.id)
     const descendants = removed.length - 1
-    const text =
-      descendants > 0
-        ? `Delete ${selected.type} "${selected.name}" and its ${descendants} descendant${descendants === 1 ? '' : 's'}? Related layouts and relationships will also be removed. Undo can restore everything.`
-        : `Delete ${selected.type} "${selected.name}"? Its relationships and layouts will also be removed. Undo can restore it.`
-    if (!window.confirm(text)) return
+    const agreed = await confirm({
+      title: `Delete ${selected.type} "${selected.name}"?`,
+      description:
+        descendants > 0
+          ? `This also deletes its ${descendants} descendant${descendants === 1 ? '' : 's'}. Related layouts and relationships will also be removed. Undo can restore everything.`
+          : 'Its relationships and layouts will also be removed. Undo can restore it.',
+      confirmLabel: 'Delete element',
+    })
+    if (!agreed) return
     const next = deleteElementCascade(model, selected.id)
     if (next === model) return
     commit(next)
@@ -797,6 +817,7 @@ export function App() {
 
   return (
     <div className={viewMode ? 'vc vc--view' : 'vc'}>
+      <OverlayHost />
       {!viewMode ? (
       <header className="vc__top">
         <div className="vc__brand">c4i</div>
@@ -812,20 +833,19 @@ export function App() {
               e.target.value = ''
             }}
           />
-          <button type="button" onClick={() => fileRef.current?.click()}>Import</button>
-          <button type="button" onClick={loadExample}>Load example</button>
-          <button type="button" onClick={clearModel}>New / Clear</button>
-          <button
-            type="button"
+          <Button onClick={() => fileRef.current?.click()}>Import</Button>
+          <Button onClick={loadExample} data-agent-confirm="Replaces the current model with the example model">Load example</Button>
+          <Button onClick={clearModel} data-agent-confirm="Clears every element and relationship from the model">New / Clear</Button>
+          <Button
             title="Download the current diagram as Mermaid C4 (.mmd)"
             onClick={() => downloadMermaid(model, scope)}
           >
             Export Mermaid
-          </button>
-          <button type="button" title="Open this diagram in read-only view mode" onClick={enterView}>View</button>
-          <button type="button" className="vc__primary" onClick={() => downloadModel(model)}>
+          </Button>
+          <Button title="Open this diagram in read-only view mode" onClick={enterView}>View</Button>
+          <Button className="vc__primary" onClick={() => downloadModel(model)}>
             Download
-          </button>
+          </Button>
         </div>
       </header>
       ) : null}
@@ -835,15 +855,14 @@ export function App() {
           <p className="vc__nav-title">Model</p>
           <ul className="vc__tree">
             <li>
-              <button
-                type="button"
+              <Button
                 className={`vc__tree-item ${selectedId === null && isLandscape ? 'is-selected' : ''}`}
                 aria-current={isLandscape ? 'true' : undefined}
                 onClick={() => { setSelectedId(null); truncateNav(0) }}
               >
                 <span className="vc__tree-kind">Diagram</span>
                 Landscape
-              </button>
+              </Button>
               <TreeRows model={model} parentId={null} selectedId={selectedId} onSelect={setSelectedId} onOpenContext={openContext} onOpenContainers={openContainers} onOpenComponents={openComponents} />
             </li>
           </ul>
@@ -860,35 +879,35 @@ export function App() {
                 </p>
                 {selectedRel ? (
                   <>
-                    <label className="vc__field">
-                      Description
-                      <textarea
+                    <Field className="vc__field">
+                      <FieldLabel>Description</FieldLabel>
+                      <Textarea
                         value={selectedRel.description}
                         rows={3}
-                        onChange={(e) => commit(updateRelationship(model, selectedRel.id, { description: e.target.value }), `edit:${selectedRel.id}:description`)}
+                        onValueChange={(value) => commit(updateRelationship(model, selectedRel.id, { description: value }), `edit:${selectedRel.id}:description`)}
                         onBlur={endTx}
                       />
-                    </label>
+                    </Field>
                     {!selectedRelExact && selectedRelSources.length > 1 ? (
                       <p className="vc__hint">Several underlying relationships project onto this relationship - editing changes the first underlying relationship.</p>
                     ) : null}
-                    <button
-                      type="button"
+                    <Button
                       className="vc__delete-btn"
+                      data-agent-confirm="Deletes the selected relationship"
                       onClick={() => {
                         commit(deleteRelationship(model, selectedRel.id))
                         setSelectedId(null)
                       }}
                     >
                       Delete relationship
-                    </button>
+                    </Button>
                   </>
                 ) : (
                   <>
-                    <label className="vc__field">
-                      Description
-                      <textarea value={selectedViewRel.description} rows={3} disabled readOnly />
-                    </label>
+                    <Field className="vc__field">
+                      <FieldLabel>Description</FieldLabel>
+                      <Textarea value={selectedViewRel.description} rows={3} disabled readOnly />
+                    </Field>
                   </>
                 )}
               </>
@@ -903,56 +922,67 @@ export function App() {
                   {selected.type === 'Software System' && selected.external ? ' · External' : ''}
                   {(selected.type === 'Container' || selected.type === 'Component') && selected.technology ? ` · ${selected.technology}` : ''}
                 </p>
-                <label className="vc__field">
-                  Name
-                  <input
+                <Field className="vc__field">
+                  <FieldLabel>Name</FieldLabel>
+                  <Input
                     value={selected.name}
-                    onChange={(e) => commit(updateElement(model, selected.id, { name: e.target.value }), `edit:${selected.id}:name`)}
+                    onValueChange={(value) => commit(updateElement(model, selected.id, { name: value }), `edit:${selected.id}:name`)}
                     onBlur={endTx}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') e.currentTarget.blur()
                     }}
                   />
-                </label>
-                <label className="vc__field">
-                  Description
-                  <textarea
+                </Field>
+                <Field className="vc__field">
+                  <FieldLabel>Description</FieldLabel>
+                  <Textarea
                     value={selected.description}
                     rows={3}
-                    onChange={(e) => commit(updateElement(model, selected.id, { description: e.target.value }), `edit:${selected.id}:description`)}
+                    onValueChange={(value) => commit(updateElement(model, selected.id, { description: value }), `edit:${selected.id}:description`)}
                     onBlur={endTx}
                   />
-                </label>
+                </Field>
                 {selected.type === 'Container' || selected.type === 'Component' ? (
                   <>
-                    <label className="vc__field">
-                      Technology
-                      <input
+                    <Field className="vc__field">
+                      <FieldLabel>Technology</FieldLabel>
+                      <Input
                         value={selected.technology ?? ''}
-                        onChange={(e) => commit(updateElement(model, selected.id, { technology: e.target.value }), `edit:${selected.id}:technology`)}
+                        onValueChange={(value) => commit(updateElement(model, selected.id, { technology: value }), `edit:${selected.id}:technology`)}
                         onBlur={endTx}
                       />
-                    </label>
+                    </Field>
                     {selected.type === 'Container' ? (
                       <>
-                        <label className="vc__field">
-                          Container shape
-                          <select
+                        <Field className="vc__field">
+                          <FieldLabel>Container shape</FieldLabel>
+                          <Select
+                            items={[
+                              { value: 'box', label: 'Box' },
+                              { value: 'datastore', label: 'Datastore' },
+                              { value: 'queue', label: 'Queue' },
+                            ]}
                             value={selected.shape ?? 'box'}
-                            onChange={(e) => commit(updateElement(model, selected.id, { shape: e.target.value as ContainerShape }))}
+                            onValueChange={(value) => {
+                              if (value) commit(updateElement(model, selected.id, { shape: value as ContainerShape }))
+                            }}
                           >
-                            <option value="box">Box</option>
-                            <option value="datastore">Datastore</option>
-                            <option value="queue">Queue</option>
-                          </select>
-                        </label>
-                        <button
-                          type="button"
+                            <SelectTrigger>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="box">Box</SelectItem>
+                              <SelectItem value="datastore">Datastore</SelectItem>
+                              <SelectItem value="queue">Queue</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </Field>
+                        <Button
                           disabled={!selectedViewEl?.primary || !canOpenComponentDiagram(model, selected)}
                           onClick={() => openComponents(selected)}
                         >
                           Open Components
-                        </button>
+                        </Button>
                         {!selectedViewEl?.primary ? (
                           <p className="vc__hint">Open Components from this container on its Container diagram.</p>
                         ) : null}
@@ -962,49 +992,47 @@ export function App() {
                 ) : null}
                 {selected.type === 'Software System' ? (
                   <>
-                    <label className="vc__field vc__field--inline">
-                      <input
-                        type="checkbox"
+                    <Field className="vc__field vc__field--inline">
+                      <Switch
                         checked={!!selected.external}
-                        onChange={(e) => commit(updateElement(model, selected.id, { external: e.target.checked }))}
-                      />
-                      External
-                    </label>
-                    <button
-                      type="button"
+                        onCheckedChange={(checked) => commit(updateElement(model, selected.id, { external: checked }))}
+                      >
+                        <SwitchThumb />
+                      </Switch>
+                      <FieldLabel>External</FieldLabel>
+                    </Field>
+                    <Button
                       disabled={!canDrill(selected) || (scope.level === 'context' && scope.systemId === selected.id)}
                       onClick={() => openContext(selected)}
                     >
                       Open Context
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
                       disabled={!canDrill(selected) || (scope.level === 'container' && scope.systemId === selected.id)}
                       onClick={() => openContainers(selected)}
                     >
                       Open Containers
-                    </button>
+                    </Button>
                     {selected.external ? <p className="vc__hint">External systems cannot be opened.</p> : null}
                   </>
                 ) : null}
                 {selectedViewEl?.pinned ? (
-                  <button
-                    type="button"
+                  <Button
                     onClick={() => {
                       commit(removeLayoutPosition(model, view.id, selected.id))
                       setSelectedId(null)
                     }}
                   >
                     Remove from diagram
-                  </button>
+                  </Button>
                 ) : null}
-                <button
-                  type="button"
+                <Button
                   className="vc__delete-btn"
+                  data-agent-confirm="Deletes the selected element and anything inside it"
                   onClick={deleteSelected}
                 >
                   Delete {selected.type}
-                </button>
+                </Button>
               </>
             ) : (
               <p className="vc__hint">Nothing selected. Import a model or pick an element in the tree.</p>
@@ -1018,9 +1046,9 @@ export function App() {
               {nav.map((s, i) => (
                 <span key={i}>
                   {i > 0 ? ' › ' : ''}
-                  <button type="button" onClick={() => truncateNav(i)} aria-current={i === nav.length - 1 ? 'page' : undefined}>
+                  <Button onClick={() => truncateNav(i)} aria-current={i === nav.length - 1 ? 'page' : undefined}>
                     {scopeLabel(s)}
-                  </button>
+                  </Button>
                 </span>
               ))}
               <span> - {view.title}</span>
@@ -1029,52 +1057,59 @@ export function App() {
             <div className="vc__preview-actions">
               {!viewMode ? (
                 <>
-              <button type="button" disabled={hist.past.length === 0} title="Undo (Ctrl/Cmd+Z)" onClick={() => setHist((h) => undoHistory(h))}>
+              <Button disabled={hist.past.length === 0} title="Undo (Ctrl/Cmd+Z)" onClick={() => setHist((h) => undoHistory(h))}>
                 Undo
-              </button>
-              <button type="button" disabled={hist.future.length === 0} title="Redo (Shift+Ctrl/Cmd+Z)" onClick={() => setHist((h) => redoHistory(h))}>
+              </Button>
+              <Button disabled={hist.future.length === 0} title="Redo (Shift+Ctrl/Cmd+Z)" onClick={() => setHist((h) => redoHistory(h))}>
                 Redo
-              </button>
-              <button type="button" disabled={!isLandscape} title={isLandscape ? undefined : 'Persons and Software Systems are added on the Landscape'} onClick={() => addElement('Person')}>Add Person</button>
-              <button type="button" disabled={!isLandscape} title={isLandscape ? undefined : 'Persons and Software Systems are added on the Landscape'} onClick={() => addElement('Software System')}>Add Software System</button>
-              <button type="button" disabled={!addContainerTarget || !canDrill(model.elements.find((e) => e.id === addContainerTarget))} title={addContainerTarget ? undefined : 'Open a Context or Container diagram to add a Container'} onClick={addContainer}>Add Container</button>
-              <button type="button" disabled={!addComponentTarget} title={addComponentTarget ? undefined : 'Open a Component diagram, or select a Container on its Container diagram, to add a Component'} onClick={addComponent}>Add Component</button>
+              </Button>
+              <Button disabled={!isLandscape} title={isLandscape ? undefined : 'Persons and Software Systems are added on the Landscape'} onClick={() => addElement('Person')}>Add Person</Button>
+              <Button disabled={!isLandscape} title={isLandscape ? undefined : 'Persons and Software Systems are added on the Landscape'} onClick={() => addElement('Software System')}>Add Software System</Button>
+              <Button disabled={!addContainerTarget || !canDrill(model.elements.find((e) => e.id === addContainerTarget))} title={addContainerTarget ? undefined : 'Open a Context or Container diagram to add a Container'} onClick={addContainer}>Add Container</Button>
+              <Button disabled={!addComponentTarget} title={addComponentTarget ? undefined : 'Open a Component diagram, or select a Container on its Container diagram, to add a Component'} onClick={addComponent}>Add Component</Button>
               {includeCandidates.length > 0 ? (
-                <label className="vc__include">
+                <span className="vc__include">
                   Include:
-                  <select
-                    aria-label="Include an existing Person or Software System on this diagram"
-                    defaultValue=""
-                    onChange={(e) => {
-                      if (e.target.value) pinElement(e.target.value)
-                      e.target.value = ''
+                  <Select
+                    items={includeCandidates.map((e) => ({
+                      value: e.id,
+                      label: `${e.type} · ${e.name}${e.external ? ' (External)' : ''}`,
+                    }))}
+                    value={null}
+                    placeholder="Select element…"
+                    onValueChange={(value) => {
+                      if (value) pinElement(value)
                     }}
                   >
-                    <option value="">Select element…</option>
-                    {includeCandidates.map((e) => (
-                      <option key={e.id} value={e.id}>
-                        {e.type} · {e.name}
-                        {e.external ? ' (External)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    <SelectTrigger aria-label="Include an existing Person or Software System on this diagram">
+                      <SelectValue placeholder="Select element…" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {includeCandidates.map((e) => (
+                        <SelectItem key={e.id} value={e.id}>
+                          {e.type} · {e.name}
+                          {e.external ? ' (External)' : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </span>
               ) : null}
               {scope.level === 'container' ? (
-                <button type="button" aria-pressed={showPills} title="Show or hide the components listed inside containers" onClick={togglePills}>
+                <Toggle pressed={showPills} onPressedChange={togglePills} title="Show or hide the components listed inside containers">
                   {showPills ? 'Hide components' : 'Show components'}
-                </button>
+                </Toggle>
               ) : null}
-              <button type="button" aria-pressed={connecting} onClick={toggleConnecting}>
+              <Toggle pressed={connecting} onPressedChange={toggleConnecting}>
                 {connecting ? 'Cancel connect' : 'Connect'}
-              </button>
+              </Toggle>
                 </>
               ) : (
-                <button type="button" onClick={exitView}>Exit view</button>
+                <Button onClick={exitView}>Exit view</Button>
               )}
-              <button type="button" title="Fit the whole diagram in view" onClick={fitToView}>
+              <Button title="Fit the whole diagram in view" onClick={fitToView}>
                 Fit view
-              </button>
+              </Button>
             </div>
           </div>
           <div className="diagram-surface" ref={surfaceRef}>
